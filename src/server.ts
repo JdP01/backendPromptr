@@ -1,0 +1,126 @@
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import { fileURLToPath } from 'url';
+import { config } from './config.js';
+import { logger } from './utils/logger.js';
+import rateLimitPlugin from './middleware/rateLimit.js';
+import { healthCheck } from './api/health.js';
+import { complete } from './api/tools/complete.js';
+import { refine } from './api/tools/refine.js';
+import { adminRoutes } from './api/admin/admin.js';
+import { userRoutes } from './api/users/users.js';
+
+const fastify = Fastify({
+  logger: false // Using winston instead
+});
+
+async function start() {
+  try {
+    // Register CORS
+    await fastify.register(cors, {
+      origin: config.frontendUrl,
+      credentials: true
+    });
+
+    // Register Helmet for security headers
+    await fastify.register(helmet, {
+      contentSecurityPolicy: false
+    });
+
+    // Register rate limiting
+    await fastify.register(rateLimitPlugin, {
+      windowMs: config.rateLimitWindowMs,
+      maxRequests: config.rateLimitMaxRequests
+    });
+
+    // Request/Response logging hook
+    fastify.addHook('onRequest', async (request, reply) => {
+      // Skip health check logging
+      if (request.url === '/health' || request.url === '/api/health') {
+        return;
+      }
+
+      // Log incoming request
+      const requestData: any = {
+        method: request.method,
+        path: request.url,
+      };
+
+      if (request.url === '/complete' && request.body) {
+        const body = request.body as any;
+        requestData.promptLength = body.prompt?.length ?? 0;
+        requestData.maxTokens = body.maxTokens ?? 2000;
+      } else if (request.url === '/refine' && request.body) {
+        const body = request.body as any;
+        requestData.originalPromptLength = body.originalPrompt?.length ?? 0;
+        requestData.questionCount = body.questions?.length ?? 0;
+        requestData.cognitiveLoad = body.cognitiveLoad ?? 0;
+      }
+
+      logger.info('API Request', requestData);
+    });
+
+    // Response logging hook
+    fastify.addHook('onResponse', async (request, reply) => {
+      // Skip health check logging
+      if (request.url === '/health' || request.url === '/api/health') {
+        return;
+      }
+
+      const responseData: any = {
+        method: request.method,
+        path: request.url,
+        status: reply.statusCode,
+      };
+
+      if (reply.statusCode >= 400) {
+        logger.error('API Error Response', responseData);
+      } else {
+        logger.info('API Response', responseData);
+      }
+    });
+
+    // Health check endpoints (both root and /api for compatibility)
+    fastify.get('/health', healthCheck);
+    fastify.get('/api/health', healthCheck);
+
+    // AI Tools routes
+    fastify.post('/complete', complete);
+    fastify.post('/refine', refine);
+
+    // User & Admin routes
+    await fastify.register(adminRoutes, { prefix: '/api' });
+    await fastify.register(userRoutes, { prefix: '/api' });
+
+    // 404 handler
+    fastify.setNotFoundHandler((request, reply) => {
+      reply.status(404).send({ success: false, error: 'Route not found' });
+    });
+
+    // Error handler
+    fastify.setErrorHandler((error, request, reply) => {
+      logger.error('Unhandled error', { error: error.message, stack: error.stack });
+      reply.status(500).send({ success: false, error: 'Internal server error' });
+    });
+
+    // Start server
+    await fastify.listen({ port: config.port, host: config.host });
+    
+    logger.info(`Server running on http://${config.host}:${config.port}`);
+    logger.info(`Environment: ${config.nodeEnv}`);
+    logger.info(`AI Provider: ${config.aiProvider}`);
+    logger.info(`Frontend URL: ${config.frontendUrl}`);
+  } catch (err) {
+    logger.error('Failed to start server', { error: err });
+    process.exit(1);
+  }
+}
+
+// Start the server (ES module check)
+const __filename = fileURLToPath(import.meta.url);
+if (import.meta.url === `file://${process.argv[1]}`) {
+  start();
+}
+
+export { fastify, start };

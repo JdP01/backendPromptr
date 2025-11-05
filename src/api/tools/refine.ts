@@ -1,0 +1,77 @@
+import type { FastifyRequest, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { refinePrompt } from '../../services/ai/aiPrompt.js';
+import { logger } from '../../utils/logger.js';
+import { logTokenUsage, generatePromptID } from '../../services/dataCollection.js';
+
+const questionSchema = z.object({
+  question: z.string(),
+  a: z.string(),
+  b: z.string(),
+  c: z.string(),
+  d: z.string(),
+});
+
+const refineSchema = z.object({
+  originalPrompt: z.string().min(1),
+  questions: z.array(questionSchema),
+  answers: z.record(z.string()),
+  cognitiveLoad: z.number().min(0).max(10),
+  promptID: z.string(),
+  promptDepth: z.number().min(120).max(600).optional().default(300), // Words for prompt length
+  responseLength: z.number().min(100).max(1500).optional().default(500), // Expected response length
+});
+
+// No AIClient instance needed; use aiPrompt module directly
+
+export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
+  try {
+    const validatedRequest = refineSchema.parse(request.body);
+
+    const result = await refinePrompt(validatedRequest);
+    
+    logger.info('Received promptID from client', { promptID: validatedRequest.promptID });
+    
+    // Log token usage to CSV
+    if (result.usage) {
+      const modelUsed = validatedRequest.cognitiveLoad < 4 ? 'gpt-5-mini' : 'gpt-5';
+      const promptID = validatedRequest.promptID;
+      
+      logger.info('Using promptID for token logging', { promptID, wasProvided: !!validatedRequest.promptID });
+      
+      logTokenUsage({
+        promptID,
+        modelUsed,
+        cognitiveScore: validatedRequest.cognitiveLoad,
+        purposeUsed: 'refine_prompt',
+        inputTokens: result.usage.promptTokens,
+        outputTokens: result.usage.completionTokens,
+      });
+    }
+    
+    reply.status(200).send({
+      success: true,
+      data: {
+        refinedPrompt: result.refinedPrompt,
+        usage: result.usage
+      }
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error('Error processing refine request', { error: message });
+    
+    if (error instanceof z.ZodError) {
+      return reply.status(400).send({
+        success: false,
+        error: 'Invalid request format',
+        details: error.errors
+      });
+    }
+    
+    reply.status(500).send({
+      success: false,
+      error: message || 'Internal server error'
+    });
+  }
+};
+
