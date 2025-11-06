@@ -37,7 +37,7 @@ async function start() {
     // Request/Response logging hook
     fastify.addHook('onRequest', async (request, reply) => {
       // Skip health check logging
-      if (request.url === '/health' || request.url === '/api/health') {
+      if (request.url.endsWith('/health')) {
         return;
       }
 
@@ -47,11 +47,11 @@ async function start() {
         path: request.url,
       };
 
-      if (request.url === '/complete' && request.body) {
+      if (request.url.endsWith('/complete') && request.body) {
         const body = request.body as any;
         requestData.promptLength = body.prompt?.length ?? 0;
         requestData.maxTokens = body.maxTokens ?? 2000;
-      } else if (request.url === '/refine' && request.body) {
+      } else if (request.url.endsWith('/refine') && request.body) {
         const body = request.body as any;
         requestData.originalPromptLength = body.originalPrompt?.length ?? 0;
         requestData.questionCount = body.questions?.length ?? 0;
@@ -64,7 +64,7 @@ async function start() {
     // Response logging hook
     fastify.addHook('onResponse', async (request, reply) => {
       // Skip health check logging
-      if (request.url === '/health' || request.url === '/api/health') {
+      if (request.url.endsWith('/health')) {
         return;
       }
 
@@ -81,17 +81,26 @@ async function start() {
       }
     });
 
-    // Health check endpoints (both root and /api for compatibility)
+    // Health check endpoint at root (keep for compatibility)
     fastify.get('/health', healthCheck);
-    fastify.get('/api/health', healthCheck);
 
-    // AI Tools routes
+    // Group all API endpoints under /api
+    await fastify.register(async (app) => {
+      // Health
+      app.get('/health', healthCheck);
+
+      // AI Tools
+      app.post('/complete', complete);
+      app.post('/refine', refine);
+
+      // Sub-routers
+      await app.register(adminRoutes, { prefix: '/admin' });
+      await app.register(userRoutes, { prefix: '/users' });
+    }, { prefix: '/api' });
+
+    // Legacy routes for backwards compatibility (tool extension expects root paths)
     fastify.post('/complete', complete);
     fastify.post('/refine', refine);
-
-    // User & Admin routes
-    await fastify.register(adminRoutes, { prefix: '/api' });
-    await fastify.register(userRoutes, { prefix: '/api' });
 
     // 404 handler
     fastify.setNotFoundHandler((request, reply) => {
