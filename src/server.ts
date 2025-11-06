@@ -119,8 +119,7 @@ async function start() {
 
 // Start the server (ES module check)
 const __filename = fileURLToPath(import.meta.url);
-if (import.meta.url === `file://${process.argv[1]}`) {
-  start();
-}
+start();
+
 
 export { fastify, start };
