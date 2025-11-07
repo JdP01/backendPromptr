@@ -17,9 +17,28 @@ const fastify = Fastify({
 
 async function start() {
   try {
-    // Register CORS
+    // Register CORS - allow multiple origins for dev and production
+    const allowedOrigins = [
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+      'https://promptrlabs.com',
+      'https://www.promptrlabs.com'
+    ];
+    
     await fastify.register(cors, {
-      origin: config.frontendUrl,
+      origin: (origin, cb) => {
+        // Allow requests with no origin (like mobile apps, curl, etc)
+        if (!origin || allowedOrigins.includes(origin)) {
+          cb(null, true);
+          return;
+        }
+        // Also allow if matches configured frontend URL
+        if (origin === config.frontendUrl) {
+          cb(null, true);
+          return;
+        }
+        cb(new Error('Not allowed by CORS'), false);
+      },
       credentials: true
     });
 
