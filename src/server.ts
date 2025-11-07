@@ -32,6 +32,11 @@ async function start() {
           cb(null, true);
           return;
         }
+        // Allow Chrome extension origins (chrome-extension://*)
+        if (origin && origin.startsWith('chrome-extension://')) {
+          cb(null, true);
+          return;
+        }
         // Also allow if matches configured frontend URL
         if (origin === config.frontendUrl) {
           cb(null, true);

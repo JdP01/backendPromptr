@@ -15,9 +15,26 @@ const aiClient = new AIClient();
 
 export const complete = async (request: FastifyRequest, reply: FastifyReply) => {
   try {
+    logger.info('Received completion request', {
+      bodyType: typeof request.body,
+      body: request.body,
+      headers: request.headers
+    });
+    
     const validatedRequest = completionSchema.parse(request.body);
+    
+    logger.info('Request validated successfully', { 
+      promptLength: validatedRequest.prompt.length,
+      maxTokens: validatedRequest.maxTokens,
+      promptDepth: validatedRequest.promptDepth
+    });
 
     const result = await aiClient.complete(validatedRequest as CompletionRequest);
+    
+    logger.info('AI completion successful', {
+      hasStructuredData: !!result.structuredData,
+      hasUsage: !!result.usage
+    });
     
     // Generate a unique prompt ID for this session
     const promptID = generatePromptID();
@@ -46,7 +63,14 @@ export const complete = async (request: FastifyRequest, reply: FastifyReply) => 
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    logger.error('Error processing completion request', { error: message });
+    const stack = error instanceof Error ? error.stack : undefined;
+    
+    logger.error('Error processing completion request', { 
+      error: message,
+      stack: stack,
+      errorType: error?.constructor?.name,
+      fullError: error
+    });
     
     if (error instanceof z.ZodError) {
       return reply.status(400).send({
