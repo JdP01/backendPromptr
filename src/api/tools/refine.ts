@@ -32,20 +32,21 @@ export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
     
     logger.info('Received promptID from client', { promptID: validatedRequest.promptID });
     
-    // Log token usage to CSV
+    // Log token usage to CSV and database
     if (result.usage) {
       const modelUsed = validatedRequest.cognitiveLoad < 4 ? 'gpt-5-mini' : 'gpt-5';
       const promptID = validatedRequest.promptID;
       
       logger.info('Using promptID for token logging', { promptID, wasProvided: !!validatedRequest.promptID });
       
-      logTokenUsage({
+      await logTokenUsage({
         promptID,
         modelUsed,
         cognitiveScore: validatedRequest.cognitiveLoad,
         purposeUsed: 'refine_prompt',
         inputTokens: result.usage.promptTokens,
         outputTokens: result.usage.completionTokens,
+        ...(request.userId && { userId: request.userId }), // Only include userId if it exists
       });
     }
     

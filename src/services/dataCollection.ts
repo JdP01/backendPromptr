@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.js';
+import { supabaseAdmin } from './supabase/supabaseAdmin.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,6 +17,7 @@ export interface TokenUsageData {
   purposeUsed: PurposeType;
   inputTokens: number;
   outputTokens: number;
+  userId?: string; // Optional for backward compatibility
 }
 
 /**
@@ -26,9 +28,27 @@ export function generatePromptID(): string {
 }
 
 /**
- * Appends token usage data to the CSV file
+ * Logs token usage to both CSV file and database
+ * @param data - Token usage data to log
  */
-export function logTokenUsage(data: TokenUsageData): void {
+export async function logTokenUsage(data: TokenUsageData): Promise<void> {
+  // Log to CSV file (legacy)
+  logTokenUsageToCSV(data);
+  
+  // Log to database if userId is provided
+  if (data.userId) {
+    await logTokenUsageToDatabase(data);
+  } else {
+    logger.warn('Token usage not logged to database: userId missing', {
+      promptID: data.promptID
+    });
+  }
+}
+
+/**
+ * Appends token usage data to the CSV file (legacy)
+ */
+function logTokenUsageToCSV(data: TokenUsageData): void {
   try {
     // Format: promptID, modelUsed,cognitiveScore, purposeUsed, inputTokens, outputTokens
     const csvLine = `${data.promptID}, ${data.modelUsed},${data.cognitiveScore}, ${data.purposeUsed}, ${data.inputTokens}, ${data.outputTokens}\n`;
@@ -46,6 +66,51 @@ export function logTokenUsage(data: TokenUsageData): void {
     logger.error('Failed to log token usage to CSV', {
       error: error instanceof Error ? error.message : String(error),
       filePath: CSV_FILE_PATH
+    });
+  }
+}
+
+/**
+ * Logs token usage to the database using the stored function
+ */
+async function logTokenUsageToDatabase(data: TokenUsageData): Promise<void> {
+  if (!data.userId) {
+    return;
+  }
+
+  try {
+    const { data: result, error } = await supabaseAdmin.rpc('log_ai_interaction', {
+      p_user_id: data.userId,
+      p_prompt_id: data.promptID,
+      p_model_used: data.modelUsed,
+      p_cognitive_score: data.cognitiveScore,
+      p_purpose_used: data.purposeUsed,
+      p_input_tokens: data.inputTokens,
+      p_output_tokens: data.outputTokens
+    });
+
+    if (error) {
+      logger.error('Failed to log token usage to database', {
+        error: error.message,
+        promptID: data.promptID,
+        userId: data.userId
+      });
+      return;
+    }
+
+    logger.info('Token usage logged to database', {
+      interactionId: result,
+      promptID: data.promptID,
+      userId: data.userId,
+      model: data.modelUsed,
+      purpose: data.purposeUsed,
+      totalTokens: data.inputTokens + data.outputTokens
+    });
+  } catch (error) {
+    logger.error('Failed to log token usage to database', {
+      error: error instanceof Error ? error.message : String(error),
+      promptID: data.promptID,
+      userId: data.userId
     });
   }
 }

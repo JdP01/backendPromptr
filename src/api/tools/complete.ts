@@ -24,15 +24,16 @@ export const complete = async (request: FastifyRequest, reply: FastifyReply) => 
     
     logger.info('Generated promptID for this session', { promptID });
     
-    // Log token usage to CSV
+    // Log token usage to CSV and database
     if (result.usage && result.structuredData) {
-      logTokenUsage({
+      await logTokenUsage({
         promptID,
         modelUsed: 'gpt-5-mini',
         cognitiveScore: result.structuredData.cognitiveLoad ?? 0,
         purposeUsed: 'generate_questions',
         inputTokens: result.usage.promptTokens,
         outputTokens: result.usage.completionTokens,
+        ...(request.userId && { userId: request.userId }), // Only include userId if it exists
       });
     }
     
