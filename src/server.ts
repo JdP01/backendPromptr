@@ -122,6 +122,9 @@ async function start() {
       await app.register(userRoutes, { prefix: '/users' });
     }, { prefix: '/api' });
 
+      // Legacy admin routes without /api prefix (ensure backward compatibility)
+      await fastify.register(adminRoutes, { prefix: '/admin' });
+
     // Legacy routes for backwards compatibility (tool extension expects root paths)
     fastify.post('/complete', complete);
     fastify.post('/refine', refine);
