@@ -12,7 +12,7 @@ export async function adminRoutes(fastify: FastifyInstance) {
    * Requires authentication and admin role
    */
   fastify.get(
-    '/admin/dashboard',
+    '/dashboard',
     {
       preHandler: [verifyToken, requireAdmin]
     },
@@ -61,7 +61,7 @@ export async function adminRoutes(fastify: FastifyInstance) {
    * Simple endpoint to verify if user is an admin
    */
   fastify.get(
-    '/admin/verify',
+    '/verify',
     {
       preHandler: [verifyToken, requireAdmin]
     },
