@@ -18,6 +18,8 @@ export interface TokenUsageData {
   inputTokens: number;
   outputTokens: number;
   userId?: string; // Optional for backward compatibility
+  cachedTokens?: number; // Tokens served from cache
+  cacheHitRate?: string; // Cache hit rate percentage
 }
 
 /**
@@ -50,8 +52,10 @@ export async function logTokenUsage(data: TokenUsageData): Promise<void> {
  */
 function logTokenUsageToCSV(data: TokenUsageData): void {
   try {
-    // Format: promptID, modelUsed,cognitiveScore, purposeUsed, inputTokens, outputTokens
-    const csvLine = `${data.promptID}, ${data.modelUsed},${data.cognitiveScore}, ${data.purposeUsed}, ${data.inputTokens}, ${data.outputTokens}\n`;
+    // Format: promptID, modelUsed, cognitiveScore, purposeUsed, inputTokens, outputTokens, cachedTokens, cacheHitRate
+    const cachedTokens = data.cachedTokens ?? 0;
+    const cacheHitRate = data.cacheHitRate ?? '0.00%';
+    const csvLine = `${data.promptID}, ${data.modelUsed}, ${data.cognitiveScore}, ${data.purposeUsed}, ${data.inputTokens}, ${data.outputTokens}, ${cachedTokens}, ${cacheHitRate}\n`;
     
     // Append to file (creates file if it doesn't exist)
     fs.appendFileSync(CSV_FILE_PATH, csvLine, 'utf8');
@@ -60,7 +64,9 @@ function logTokenUsageToCSV(data: TokenUsageData): void {
       promptID: data.promptID,
       model: data.modelUsed,
       purpose: data.purposeUsed,
-      totalTokens: data.inputTokens + data.outputTokens
+      totalTokens: data.inputTokens + data.outputTokens,
+      cachedTokens: cachedTokens,
+      cacheHitRate: cacheHitRate
     });
   } catch (error) {
     logger.error('Failed to log token usage to CSV', {

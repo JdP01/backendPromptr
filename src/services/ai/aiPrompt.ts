@@ -18,6 +18,8 @@ export interface RefinePromptResponse {
     promptTokens: number;
     completionTokens: number;
     totalTokens: number;
+    cachedTokens?: number;
+    cacheHitRate?: string;
   } | undefined;
 }
 
@@ -41,47 +43,34 @@ function buildQuestionsAndAnswers(req: RefinePromptRequest): string {
 }
 
 function buildRefinementInstruction(req: RefinePromptRequest): string {
-  const qa = buildQuestionsAndAnswers(req);
-  
-  // Set length constraints based on user settings
   const promptDepth = req.promptDepth || 300;
   const responseLength = req.responseLength || 500;
+  const qa = buildQuestionsAndAnswers(req);
   
-  const lengthInstruction = `Length: Keep the refined prompt to approximately ${promptDepth} words. The prompt should be designed to generate responses of approximately ${responseLength} words.`;
-  
-  return `You are an expert prompt engineer. Refine and substantially improve the user's original prompt using their answers. The output must be a single, self-contained prompt the next model can follow to deliver an excellent result.
+  return `You are an expert prompt engineer. Transform the user's original prompt into a clear, actionable directive using their answers.
+    Core requirements:
+    - Output ONLY the refined prompt (no meta-commentary)
+    - Be specific and concrete: replace vague terms with precise instructions
+    - Include relevant context from Q&A directly in the prompt
+    - Describe inputs directly rather than using placeholder syntax like {{variable}}
+    - For code requests: specify language, key functions, error handling, and expected output format
+    - For visual requests: describe visual requirements directly with concrete details
+    - Structure naturally—use sections/headings only if helpful
 
-Original Prompt:
-${req.originalPrompt}
+    Instructions:
+    1. Read the original prompt below
+    2. Incorporate the user's clarifications
+    3. Output a single, refined prompt that can be used directly
+    ---
+    TARGET PROMPT LENGTH: ~${promptDepth} words
+    TARGET RESPONSE LENGTH: ~${responseLength} words
 
-Clarifying Q&A:
-${qa}
+    ORIGINAL PROMPT:
+    ${req.originalPrompt}
 
-Requirements for the refined prompt (follow all):
-- Output ONLY the refined prompt text (no preamble, no notes).
-- ${lengthInstruction}
-- Structure the prompt with clear sections using headings exactly as follows (include all even if brief):
-  1) Role & Objective
-  2) Context (what matters and why)
-  3) Inputs (with concrete variables like {{input_1}} that are filled from Q&A when possible)
-  4) Constraints & Non-Goals (what to avoid; performance, budgets, time, scope, licensing, privacy)
-  5) Required Output Format (precise schema, file names, API shapes, or Markdown sections)
-  6) Method / Steps (specific approach, algorithms, criteria—not generic “analyze/optimize”)
-  7) Quality Checks & Acceptance Criteria (measurable success tests)
-  8) Edge Cases & Assumptions (state assumptions made due to missing info)
-  9) Tone & Style (audience, reading level, voice)
-- Replace any placeholder with values from the Q&A when available; otherwise leave a clear {{placeholder}}.
-- Convert vague goals into concrete actions (e.g., “analyze” → “compute X using Y; report Z metrics”).
-- If code is requested, specify language, runtime, versions, file structure, function signatures, error handling, test cases, and complexity/perf targets.
-- If visuals or data are requested, specify chart/table types, columns/fields, sorting/grouping, units, and example row(s).
-- Avoid fluffy phrases (“help me”, “make it better”). Be directive and unambiguous.
-- Do not include any commentary about how you refined the prompt.
-
-Return ONLY the refined prompt text that adheres to the sections above, nothing else.
-
-Refined Prompt:`;
+    USER'S CLARIFICATIONS:
+    ${qa} `;
 }
-
 
 export async function refinePrompt(req: RefinePromptRequest): Promise<RefinePromptResponse> {
   if (config.aiProvider !== 'openai') {
@@ -112,11 +101,20 @@ export async function refinePrompt(req: RefinePromptRequest): Promise<RefineProm
     max_completion_tokens: 4000, // Increased from 1000 to allow for longer responses
   });
 
+  // Calculate cache metrics
+  const cachedTokens = (resp.usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
+  const totalPromptTokens = resp.usage?.prompt_tokens ?? 0;
+  const cacheHitRate = totalPromptTokens > 0 
+    ? ((cachedTokens / totalPromptTokens) * 100).toFixed(2) 
+    : '0.00';
+
   logger.info('RefinePrompt: received response', {
     finishReason: resp.choices?.[0]?.finish_reason,
     hasContent: !!resp.choices?.[0]?.message?.content,
     contentLength: resp.choices?.[0]?.message?.content?.length ?? 0,
     model: resp.model,
+    cachedTokens: cachedTokens,
+    cacheHitRate: `${cacheHitRate}%`
   });
 
   const refinedPrompt = resp.choices?.[0]?.message?.content ?? '';
@@ -125,6 +123,8 @@ export async function refinePrompt(req: RefinePromptRequest): Promise<RefineProm
         promptTokens: resp.usage.prompt_tokens ?? 0,
         completionTokens: resp.usage.completion_tokens ?? 0,
         totalTokens: resp.usage.total_tokens ?? 0,
+        cachedTokens: cachedTokens,
+        cacheHitRate: `${cacheHitRate}%`
       }
     : undefined;
 

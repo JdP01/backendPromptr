@@ -46,6 +46,8 @@ export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
         purposeUsed: 'refine_prompt',
         inputTokens: result.usage.promptTokens,
         outputTokens: result.usage.completionTokens,
+        ...(result.usage.cachedTokens !== undefined && { cachedTokens: result.usage.cachedTokens }),
+        ...(result.usage.cacheHitRate !== undefined && { cacheHitRate: result.usage.cacheHitRate }),
         ...(request.userId && { userId: request.userId }), // Only include userId if it exists
       });
     }
