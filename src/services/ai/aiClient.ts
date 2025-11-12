@@ -130,15 +130,29 @@ When generating questions, consider BOTH the complexity of the user's prompt AND
       }
     };
 
-    const resp = await this.openai.chat.completions.create({ //actual api call happening here 
+    // Enable streaming
+    const stream = await this.openai.chat.completions.create({
       model,
       messages: [{ role: 'user', content: request.prompt }],
       temperature,
       max_completion_tokens,
       response_format: cached_response_format,
+      stream: true,
+      stream_options: { include_usage: true }
     });
 
-    const text = resp.choices?.[0]?.message?.content ?? '';
+    let text = '';
+    let usage: any = undefined;
+
+    // Stream and accumulate response
+    for await (const chunk of stream) {
+      const content = chunk.choices?.[0]?.delta?.content ?? '';
+      text += content;
+      
+      if (chunk.usage) {
+        usage = chunk.usage;
+      }
+    }
     
     let structuredData: StructuredAnalysisResponse | undefined;
     if (text) {
@@ -146,8 +160,8 @@ When generating questions, consider BOTH the complexity of the user's prompt AND
         structuredData = JSON.parse(text) as StructuredAnalysisResponse;
         
         // Calculate cache metrics
-        const cachedTokens = (resp.usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
-        const totalPromptTokens = resp.usage?.prompt_tokens ?? 0;
+        const cachedTokens = (usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
+        const totalPromptTokens = usage?.prompt_tokens ?? 0;
         const cacheHitRate = totalPromptTokens > 0 
           ? ((cachedTokens / totalPromptTokens) * 100).toFixed(2) 
           : '0.00';
@@ -169,23 +183,23 @@ When generating questions, consider BOTH the complexity of the user's prompt AND
     }
 
     // Calculate cache metrics for usage object
-    const cachedTokens = (resp.usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
-    const totalPromptTokens = resp.usage?.prompt_tokens ?? 0;
+    const cachedTokens = (usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
+    const totalPromptTokens = usage?.prompt_tokens ?? 0;
     const cacheHitRate = totalPromptTokens > 0 
       ? `${((cachedTokens / totalPromptTokens) * 100).toFixed(2)}%`
       : '0.00%';
 
-    const usage = resp.usage
+    const usageData = usage
       ? {
-          promptTokens: resp.usage.prompt_tokens ?? 0,
-          completionTokens: resp.usage.completion_tokens ?? 0,
-          totalTokens: resp.usage.total_tokens ?? 0,
+          promptTokens: usage.prompt_tokens ?? 0,
+          completionTokens: usage.completion_tokens ?? 0,
+          totalTokens: usage.total_tokens ?? 0,
           cachedTokens: cachedTokens,
           cacheHitRate: cacheHitRate
         }
       : undefined;
 
-    return { text, structuredData, usage };
+    return { text, structuredData, usage: usageData };
   }
 
   private async anthropicComplete(request: CompletionRequest): Promise<CompletionResponse> {

@@ -8,7 +8,8 @@ const completionSchema = z.object({
   prompt: z.string().min(1),
   maxTokens: z.number().optional().default(2000),
   temperature: z.number().min(0).max(2).optional().default(0.7),
-  promptDepth: z.number().min(120).max(600).optional().default(300)
+  promptDepth: z.number().min(120).max(600).optional().default(300),
+  stream: z.boolean().optional().default(false)
 });
 
 const aiClient = new AIClient();

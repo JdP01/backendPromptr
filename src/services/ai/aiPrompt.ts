@@ -94,35 +94,49 @@ export async function refinePrompt(req: RefinePromptRequest): Promise<RefineProm
     max_completion_tokens: 4000
   });
 
-  const resp = await openai.chat.completions.create({
+  // Enable streaming
+  const stream = await openai.chat.completions.create({
     model,
     messages: [{ role: 'user', content: prompt }],
-    temperature: 1, // GPT-5-mini only supports temperature of 1
-    max_completion_tokens: 4000, // Increased from 1000 to allow for longer responses
+    temperature: 1,
+    max_completion_tokens: 4000,
+    stream: true,
+    stream_options: { include_usage: true }
   });
 
+  let refinedPrompt = '';
+  let usage: any = undefined;
+
+  // Stream and accumulate response
+  for await (const chunk of stream) {
+    const content = chunk.choices?.[0]?.delta?.content ?? '';
+    refinedPrompt += content;
+    
+    if (chunk.usage) {
+      usage = chunk.usage;
+    }
+  }
+
   // Calculate cache metrics
-  const cachedTokens = (resp.usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
-  const totalPromptTokens = resp.usage?.prompt_tokens ?? 0;
+  const cachedTokens = (usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
+  const totalPromptTokens = usage?.prompt_tokens ?? 0;
   const cacheHitRate = totalPromptTokens > 0 
     ? ((cachedTokens / totalPromptTokens) * 100).toFixed(2) 
     : '0.00';
 
   logger.info('RefinePrompt: received response', {
-    finishReason: resp.choices?.[0]?.finish_reason,
-    hasContent: !!resp.choices?.[0]?.message?.content,
-    contentLength: resp.choices?.[0]?.message?.content?.length ?? 0,
-    model: resp.model,
+    hasContent: !!refinedPrompt,
+    contentLength: refinedPrompt.length,
+    model: model,
     cachedTokens: cachedTokens,
     cacheHitRate: `${cacheHitRate}%`
   });
 
-  const refinedPrompt = resp.choices?.[0]?.message?.content ?? '';
-  const usage = resp.usage
+  const usageData = usage
     ? {
-        promptTokens: resp.usage.prompt_tokens ?? 0,
-        completionTokens: resp.usage.completion_tokens ?? 0,
-        totalTokens: resp.usage.total_tokens ?? 0,
+        promptTokens: usage.prompt_tokens ?? 0,
+        completionTokens: usage.completion_tokens ?? 0,
+        totalTokens: usage.total_tokens ?? 0,
         cachedTokens: cachedTokens,
         cacheHitRate: `${cacheHitRate}%`
       }
@@ -130,9 +144,7 @@ export async function refinePrompt(req: RefinePromptRequest): Promise<RefineProm
 
   if (!refinedPrompt) {
     logger.warn('RefinePrompt: Empty response received', {
-      finishReason: resp.choices?.[0]?.finish_reason,
-      refusal: resp.choices?.[0]?.message?.refusal,
-      model: resp.model
+      model: model
     });
   }
 
@@ -141,5 +153,5 @@ export async function refinePrompt(req: RefinePromptRequest): Promise<RefineProm
     modelUsed: model,
   });
 
-  return { refinedPrompt, usage };
+  return { refinedPrompt, usage: usageData };
 }
