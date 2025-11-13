@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { config } from './config.js';
 import { logger } from './utils/logger.js';
 import rateLimitPlugin from './middleware/rateLimit.js';
+import { verifyToken } from './middleware/verifyToken.js';
 import { healthCheck } from './api/health.js';
 import { complete } from './api/tools/complete.js';
 import { refine } from './api/tools/refine.js';
@@ -113,9 +114,9 @@ async function start() {
       // Health
       app.get('/health', healthCheck);
 
-      // AI Tools
-      app.post('/complete', complete);
-      app.post('/refine', refine);
+      // AI Tools - Protected with auth
+      app.post('/complete', { preHandler: verifyToken }, complete);
+      app.post('/refine', { preHandler: verifyToken }, refine);
 
       // Sub-routers
       await app.register(adminRoutes, { prefix: '/admin' });
@@ -123,8 +124,9 @@ async function start() {
     }, { prefix: '/api' });
 
     // Legacy routes for backwards compatibility (tool extension expects root paths)
-    fastify.post('/complete', complete);
-    fastify.post('/refine', refine);
+    // Also protected with auth
+    fastify.post('/complete', { preHandler: verifyToken }, complete);
+    fastify.post('/refine', { preHandler: verifyToken }, refine);
 
     // 404 handler
     fastify.setNotFoundHandler((request, reply) => {
