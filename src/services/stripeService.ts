@@ -1,0 +1,331 @@
+import Stripe from 'stripe';
+import { config } from '../config.js';
+import { logger } from '../utils/logger.js';
+import { supabaseAdmin } from './supabase/supabaseAdmin.js';
+
+// Initialize Stripe
+const stripe = new Stripe(config.stripeSecretKey, {
+  apiVersion: '2025-10-29.clover',
+});
+
+export interface CreateCheckoutSessionParams {
+  priceId?: string;
+  lookupKey?: string;
+  customerId?: string;
+  customerEmail?: string;
+  userId: string;
+  successUrl: string;
+  cancelUrl: string;
+}
+
+export interface CreatePortalSessionParams {
+  customerId: string;
+  returnUrl: string;
+}
+
+/**
+ * Create a Stripe Checkout Session for subscription
+ */
+export async function createCheckoutSession(params: CreateCheckoutSessionParams): Promise<Stripe.Checkout.Session> {
+  try {
+    const {
+      priceId,
+      lookupKey,
+      customerId,
+      customerEmail,
+      userId,
+      successUrl,
+      cancelUrl,
+    } = params;
+
+    // If lookup_key is provided, fetch the price
+    let priceToUse = priceId;
+    if (lookupKey && !priceId) {
+      const prices = await stripe.prices.list({
+        lookup_keys: [lookupKey],
+        expand: ['data.product'],
+      });
+      if (prices.data.length > 0 && prices.data[0]) {
+        priceToUse = prices.data[0].id;
+      } else {
+        throw new Error(`No price found for lookup key: ${lookupKey}`);
+      }
+    }
+
+    if (!priceToUse) {
+      throw new Error('Either priceId or lookupKey must be provided');
+    }
+
+    const sessionParams: Stripe.Checkout.SessionCreateParams = {
+      billing_address_collection: 'auto',
+      line_items: [
+        {
+          price: priceToUse,
+          quantity: 1,
+        },
+      ],
+      mode: 'subscription',
+      success_url: successUrl,
+      cancel_url: cancelUrl,
+      metadata: {
+        userId: userId,
+      },
+    };
+
+    // Add customer or customer email
+    if (customerId) {
+      sessionParams.customer = customerId;
+    } else if (customerEmail) {
+      sessionParams.customer_email = customerEmail;
+    }
+
+    const session = await stripe.checkout.sessions.create(sessionParams);
+    
+    logger.info('Stripe checkout session created', {
+      sessionId: session.id,
+      userId: userId,
+    });
+
+    return session;
+  } catch (error) {
+    logger.error('Error creating checkout session', { error });
+    throw error;
+  }
+}
+
+/**
+ * Create a Stripe Customer Portal Session for managing subscriptions
+ */
+export async function createPortalSession(params: CreatePortalSessionParams): Promise<Stripe.BillingPortal.Session> {
+  try {
+    const { customerId, returnUrl } = params;
+
+    const portalSession = await stripe.billingPortal.sessions.create({
+      customer: customerId,
+      return_url: returnUrl,
+    });
+
+    logger.info('Stripe portal session created', {
+      customerId: customerId,
+    });
+
+    return portalSession;
+  } catch (error) {
+    logger.error('Error creating portal session', { error });
+    throw error;
+  }
+}
+
+/**
+ * Get customer ID by user ID from database
+ */
+export async function getCustomerIdByUserId(userId: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('user_profiles')
+      .select('stripe_customer_id')
+      .eq('user_id', userId)
+      .single();
+
+    if (error) {
+      logger.error('Error fetching customer ID', { error, userId });
+      return null;
+    }
+
+    return data?.stripe_customer_id || null;
+  } catch (error) {
+    logger.error('Error in getCustomerIdByUserId', { error, userId });
+    return null;
+  }
+}
+
+/**
+ * Update user's Stripe customer ID in database
+ */
+export async function updateUserStripeCustomerId(userId: string, customerId: string): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin
+      .from('user_profiles')
+      .update({ stripe_customer_id: customerId })
+      .eq('user_id', userId);
+
+    if (error) {
+      logger.error('Error updating customer ID', { error, userId, customerId });
+      throw error;
+    }
+
+    logger.info('Updated user Stripe customer ID', { userId, customerId });
+  } catch (error) {
+    logger.error('Error in updateUserStripeCustomerId', { error, userId, customerId });
+    throw error;
+  }
+}
+
+/**
+ * Update user's subscription status in database
+ */
+export async function updateUserSubscription(
+  userId: string,
+  subscriptionId: string,
+  status: string,
+  priceId?: string
+): Promise<void> {
+  try {
+    const updateData: any = {
+      stripe_subscription_id: subscriptionId,
+      subscription_status: status,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (priceId) {
+      updateData.stripe_price_id = priceId;
+    }
+
+    const { error } = await supabaseAdmin
+      .from('user_profiles')
+      .update(updateData)
+      .eq('user_id', userId);
+
+    if (error) {
+      logger.error('Error updating subscription', { error, userId, subscriptionId });
+      throw error;
+    }
+
+    logger.info('Updated user subscription', { userId, subscriptionId, status });
+  } catch (error) {
+    logger.error('Error in updateUserSubscription', { error, userId, subscriptionId });
+    throw error;
+  }
+}
+
+/**
+ * Handle Stripe webhook events
+ */
+export async function handleWebhookEvent(event: Stripe.Event): Promise<void> {
+  try {
+    logger.info('Processing Stripe webhook', { type: event.type, id: event.id });
+
+    switch (event.type) {
+      case 'checkout.session.completed': {
+        const session = event.data.object as Stripe.Checkout.Session;
+        await handleCheckoutSessionCompleted(session);
+        break;
+      }
+      case 'customer.subscription.created': {
+        const subscription = event.data.object as Stripe.Subscription;
+        await handleSubscriptionCreated(subscription);
+        break;
+      }
+      case 'customer.subscription.updated': {
+        const subscription = event.data.object as Stripe.Subscription;
+        await handleSubscriptionUpdated(subscription);
+        break;
+      }
+      case 'customer.subscription.deleted': {
+        const subscription = event.data.object as Stripe.Subscription;
+        await handleSubscriptionDeleted(subscription);
+        break;
+      }
+      case 'customer.subscription.trial_will_end': {
+        const subscription = event.data.object as Stripe.Subscription;
+        logger.info('Subscription trial ending soon', {
+          subscriptionId: subscription.id,
+          customerId: subscription.customer,
+        });
+        break;
+      }
+      default:
+        logger.info('Unhandled webhook event type', { type: event.type });
+    }
+  } catch (error) {
+    logger.error('Error handling webhook event', { error, eventType: event.type });
+    throw error;
+  }
+}
+
+async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session): Promise<void> {
+  const userId = session.metadata?.userId;
+  const customerId = session.customer as string;
+
+  if (!userId) {
+    logger.warn('No userId in checkout session metadata', { sessionId: session.id });
+    return;
+  }
+
+  // Update customer ID in database
+  if (customerId) {
+    await updateUserStripeCustomerId(userId, customerId);
+  }
+
+  // If subscription was created, update subscription info
+  if (session.subscription) {
+    const subscriptionId = session.subscription as string;
+    await updateUserSubscription(userId, subscriptionId, 'active');
+  }
+
+  logger.info('Checkout session completed', { userId, customerId, sessionId: session.id });
+}
+
+async function handleSubscriptionCreated(subscription: Stripe.Subscription): Promise<void> {
+  const customerId = subscription.customer as string;
+  const subscriptionId = subscription.id;
+  const priceId = subscription.items.data[0]?.price.id;
+
+  // Find user by customer ID
+  const { data, error } = await supabaseAdmin
+    .from('user_profiles')
+    .select('user_id')
+    .eq('stripe_customer_id', customerId)
+    .single();
+
+  if (error || !data) {
+    logger.warn('No user found for customer', { customerId });
+    return;
+  }
+
+  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId);
+  logger.info('Subscription created', { userId: data.user_id, subscriptionId, status: subscription.status });
+}
+
+async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Promise<void> {
+  const customerId = subscription.customer as string;
+  const subscriptionId = subscription.id;
+  const priceId = subscription.items.data[0]?.price.id;
+
+  // Find user by customer ID
+  const { data, error } = await supabaseAdmin
+    .from('user_profiles')
+    .select('user_id')
+    .eq('stripe_customer_id', customerId)
+    .single();
+
+  if (error || !data) {
+    logger.warn('No user found for customer', { customerId });
+    return;
+  }
+
+  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId);
+  logger.info('Subscription updated', { userId: data.user_id, subscriptionId, status: subscription.status });
+}
+
+async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Promise<void> {
+  const customerId = subscription.customer as string;
+  const subscriptionId = subscription.id;
+
+  // Find user by customer ID
+  const { data, error } = await supabaseAdmin
+    .from('user_profiles')
+    .select('user_id')
+    .eq('stripe_customer_id', customerId)
+    .single();
+
+  if (error || !data) {
+    logger.warn('No user found for customer', { customerId });
+    return;
+  }
+
+  await updateUserSubscription(data.user_id, subscriptionId, 'canceled');
+  logger.info('Subscription deleted', { userId: data.user_id, subscriptionId });
+}
+
+export { stripe };

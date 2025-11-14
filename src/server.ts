@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import rawBody from 'fastify-raw-body';
 import { fileURLToPath } from 'url';
 import { config } from './config.js';
 import { logger } from './utils/logger.js';
@@ -11,6 +12,7 @@ import { complete } from './api/tools/complete.js';
 import { refine } from './api/tools/refine.js';
 import { adminRoutes } from './api/admin/admin.js';
 import { userRoutes } from './api/users/users.js';
+import { stripeRoutes } from './api/stripe.js';
 
 const fastify = Fastify({
   logger: false // Using winston instead
@@ -51,6 +53,15 @@ async function start() {
     // Register Helmet for security headers
     await fastify.register(helmet, {
       contentSecurityPolicy: false
+    });
+
+    // Register raw body plugin for Stripe webhooks
+    await fastify.register(rawBody, {
+      field: 'rawBody',
+      global: false,
+      encoding: 'utf8',
+      runFirst: true,
+      routes: ['/api/stripe/webhook']
     });
 
     // Register rate limiting
@@ -121,6 +132,7 @@ async function start() {
       // Sub-routers
       await app.register(adminRoutes, { prefix: '/admin' });
       await app.register(userRoutes, { prefix: '/users' });
+      await app.register(stripeRoutes, { prefix: '/stripe' });
     }, { prefix: '/api' });
 
     // Legacy routes for backwards compatibility (tool extension expects root paths)

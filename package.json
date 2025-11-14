@@ -17,8 +17,9 @@
     "dotenv": "^17.2.3",
     "fastify": "^5.6.1",
     "fastify-plugin": "^5.1.0",
+    "fastify-raw-body": "^5.0.0",
     "openai": "^4.56.0",
-    "stripe": "^19.2.0",
+    "stripe": "^19.3.1",
     "winston": "^3.11.0",
     "zod": "^3.22.4"
   },
