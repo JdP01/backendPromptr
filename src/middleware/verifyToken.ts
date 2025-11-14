@@ -1,10 +1,14 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { supabaseAdmin } from '../services/supabase/supabaseAdmin.js';
 
-// Extend FastifyRequest to include userId
+// Extend FastifyRequest to include userId and user
 declare module 'fastify' {
   interface FastifyRequest {
     userId?: string;
+    user?: {
+      id: string;
+      email?: string;
+    };
   }
 }
 
@@ -34,8 +38,12 @@ export async function verifyToken(
       return;
     }
 
-    // Attach user ID to request for downstream middleware/handlers
+    // Attach user ID and user object to request for downstream middleware/handlers
     request.userId = user.id;
+    request.user = {
+      id: user.id,
+      ...(user.email && { email: user.email }),
+    };
   } catch (error) {
     console.error('Error verifying token:', error);
     reply.status(500).send({ error: 'Internal server error' });
