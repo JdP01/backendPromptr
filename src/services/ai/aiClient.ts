@@ -148,7 +148,7 @@ When generating questions, consider BOTH the complexity of the user's prompt AND
       try {
         structuredData = JSON.parse(text) as StructuredAnalysisResponse;
 
-        const cachedTokens = response.usage?.prompt_tokens_details?.cached_tokens ?? 0;
+        const cachedTokens = response.usage?.input_tokens_details?.cached_tokens ?? 0;
         const totalPromptTokens = response.usage?.input_tokens ?? 0;
         const cacheHitRate = totalPromptTokens > 0
           ? ((cachedTokens / totalPromptTokens) * 100).toFixed(2)
