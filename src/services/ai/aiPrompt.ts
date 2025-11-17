@@ -91,53 +91,38 @@ export async function refinePrompt(req: RefinePromptRequest): Promise<RefineProm
     model, 
     promptLength: prompt.length,
     temperature: 1,
-    max_completion_tokens: 4000
+    max_output_tokens: 4000
   });
 
-  // Enable streaming
-  const stream = await openai.chat.completions.create({
+  const response = await openai.responses.create({
     model,
-    messages: [{ role: 'user', content: prompt }],
+    input: prompt,
     temperature: 1,
-    max_completion_tokens: 4000,
-    stream: true,
-    stream_options: { include_usage: true }
+    max_output_tokens: 4000
   });
 
-  let refinedPrompt = '';
-  let usage: any = undefined;
+  const refinedPrompt = response.output_text ?? '';
 
-  // Stream and accumulate response
-  for await (const chunk of stream) {
-    const content = chunk.choices?.[0]?.delta?.content ?? '';
-    refinedPrompt += content;
-    
-    if (chunk.usage) {
-      usage = chunk.usage;
-    }
-  }
-
-  // Calculate cache metrics
-  const cachedTokens = (usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
-  const totalPromptTokens = usage?.prompt_tokens ?? 0;
-  const cacheHitRate = totalPromptTokens > 0 
-    ? ((cachedTokens / totalPromptTokens) * 100).toFixed(2) 
+  const cachedTokens = response.usage?.input_tokens_details?.cached_tokens ?? 0;
+  const totalPromptTokens = response.usage?.input_tokens ?? 0;
+  const cacheHitRate = totalPromptTokens > 0
+    ? ((cachedTokens / totalPromptTokens) * 100).toFixed(2)
     : '0.00';
 
   logger.info('RefinePrompt: received response', {
     hasContent: !!refinedPrompt,
     contentLength: refinedPrompt.length,
     model: model,
-    cachedTokens: cachedTokens,
+    cachedTokens,
     cacheHitRate: `${cacheHitRate}%`
   });
 
-  const usageData = usage
+  const usageData = response.usage
     ? {
-        promptTokens: usage.prompt_tokens ?? 0,
-        completionTokens: usage.completion_tokens ?? 0,
-        totalTokens: usage.total_tokens ?? 0,
-        cachedTokens: cachedTokens,
+        promptTokens: response.usage.input_tokens ?? 0,
+        completionTokens: response.usage.output_tokens ?? 0,
+        totalTokens: response.usage.total_tokens ?? 0,
+        cachedTokens,
         cacheHitRate: `${cacheHitRate}%`
       }
     : undefined;

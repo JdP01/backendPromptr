@@ -84,118 +84,103 @@ When generating questions, consider BOTH the complexity of the user's prompt AND
     if (!this.openai) throw new Error('OpenAI client not initialized');
     const model = 'gpt-5-mini'; // Use gpt-5-mini which supports structured outputs
     const temperature = 1; // GPT-5-mini only supports temperature of 1
-    const max_completion_tokens = request.maxTokens ?? 2000;
+    const maxOutputTokens = request.maxTokens ?? 2000;
 
 
     // Structured Response formatting 
     const cached_response_format = {
       type: 'json_schema' as const,
-      json_schema: {
-        name: 'prompt_analysis',
-        strict: true,
-        schema: {
-          type: 'object',
-          properties: {
-            complexityScore: {
-              type: 'number',
-              description: 'Score from 0 to 10 reflecting the complexity of the prompt topic number of possible variables. More complexity and/or higher possible variables raises this score'
-            },
-            qualityScore: {
-              type: 'number',
-              description: 'Score from 0 to 10 rating the quality of the original prompt'
-            },
-            cognitiveLoad: { 
-              type: 'number',
-              description: 'Score from 0 to 10 which represents how much reasoning an AI model would need to generate a meaningful response; determined by factors such as the abstractness, depth, and multi-step logic required by the prompt — for example, simple factual questions yield low scores, while analytical, creative, or philosophical prompts yield higher ones.'
-            },
-            questions: {
-              type: 'array',
-              description: 'Between 2 and 8 multiple choice questions to the user to help refine the prompt. The number of questions should be determined by BOTH the complexityScore you assign AND the user\'s desired prompt depth mentioned in the input. Higher complexity scores and higher prompt depth values should result in more questions. For low complexity score prompts with low depth (120-200 words), ask 2-4 questions. For high complexity prompts with high depth (500-600 words), ask 6-8 questions. DO not ask questions regarding expected response length from the engineered prompt.',
-              items: { type: 'object',
-                properties: {
-                  question: { type: 'string', description: 'The question to ask the user' },
-                  a: { type: 'string', description: 'First answer option' },
-                  b: { type: 'string', description: 'Second answer option' },
-                  c: { type: 'string', description: 'Third answer option' },
-                  d: { type: 'string', description: 'Fourth answer option' }
-                },
-                required: ['question', 'a', 'b', 'c', 'd'],
-                additionalProperties: false
-              }
-            }
+      name: 'prompt_analysis',
+      strict: true,
+      schema: {
+        type: 'object',
+        properties: {
+          complexityScore: {
+            type: 'number',
+            description: 'Score from 0 to 10 reflecting the complexity of the prompt topic number of possible variables. More complexity and/or higher possible variables raises this score'
           },
-          required: ['complexityScore', 'qualityScore', 'cognitiveLoad', 'questions'],
-          additionalProperties: false
-        }
+          qualityScore: {
+            type: 'number',
+            description: 'Score from 0 to 10 rating the quality of the original prompt'
+          },
+          cognitiveLoad: { 
+            type: 'number',
+            description: 'Score from 0 to 10 which represents how much reasoning an AI model would need to generate a meaningful response; determined by factors such as the abstractness, depth, and multi-step logic required by the prompt — for example, simple factual questions yield low scores, while analytical, creative, or philosophical prompts yield higher ones.'
+          },
+          questions: {
+            type: 'array',
+            description: 'Between 2 and 8 multiple choice questions to the user to help refine the prompt. The number of questions should be determined by BOTH the complexityScore you assign AND the user\'s desired prompt depth mentioned in the input. Higher complexity scores and higher prompt depth values should result in more questions. For low complexity score prompts with low depth (120-200 words), ask 2-4 questions. For high complexity prompts with high depth (500-600 words), ask 6-8 questions. DO not ask questions regarding expected response length from the engineered prompt.',
+            items: { type: 'object',
+              properties: {
+                question: { type: 'string', description: 'The question to ask the user' },
+                a: { type: 'string', description: 'First answer option' },
+                b: { type: 'string', description: 'Second answer option' },
+                c: { type: 'string', description: 'Third answer option' },
+                d: { type: 'string', description: 'Fourth answer option' }
+              },
+              required: ['question', 'a', 'b', 'c', 'd'],
+              additionalProperties: false
+            }
+          }
+        },
+        required: ['complexityScore', 'qualityScore', 'cognitiveLoad', 'questions'],
+        additionalProperties: false
       }
     };
 
-    // Enable streaming
-    const stream = await this.openai.chat.completions.create({
+    // Request a structured response from the Responses API
+    const response = await this.openai.responses.create({
       model,
-      messages: [{ role: 'user', content: request.prompt }],
+      input: request.prompt,
       temperature,
-      max_completion_tokens,
-      response_format: cached_response_format,
-      stream: true,
-      stream_options: { include_usage: true }
+      max_output_tokens: maxOutputTokens,
+      text: {
+        format: cached_response_format
+      }
     });
 
-    let text = '';
-    let usage: any = undefined;
-
-    // Stream and accumulate response
-    for await (const chunk of stream) {
-      const content = chunk.choices?.[0]?.delta?.content ?? '';
-      text += content;
-      
-      if (chunk.usage) {
-        usage = chunk.usage;
-      }
-    }
-    
+    const text = response.output_text ?? '';
     let structuredData: StructuredAnalysisResponse | undefined;
+
     if (text) {
       try {
         structuredData = JSON.parse(text) as StructuredAnalysisResponse;
-        
-        // Calculate cache metrics
-        const cachedTokens = (usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
-        const totalPromptTokens = usage?.prompt_tokens ?? 0;
-        const cacheHitRate = totalPromptTokens > 0 
-          ? ((cachedTokens / totalPromptTokens) * 100).toFixed(2) 
+
+        const cachedTokens = response.usage?.input_tokens_details?.cached_tokens ?? 0;
+        const totalPromptTokens = response.usage?.input_tokens ?? 0;
+        const cacheHitRate = totalPromptTokens > 0
+          ? ((cachedTokens / totalPromptTokens) * 100).toFixed(2)
           : '0.00';
-        
-        logger.info('Successfully parsed structured response', { 
+
+        logger.info('Successfully parsed structured response', {
           complexityScore: structuredData.complexityScore,
           qualityScore: structuredData.qualityScore,
           cognitiveLoad: structuredData.cognitiveLoad,
           questionCount: structuredData.questions?.length,
-          cachedTokens: cachedTokens,
+          cachedTokens,
           cacheHitRate: `${cacheHitRate}%`
         });
       } catch (error) {
-        logger.warn('Failed to parse structured response as JSON', { 
+        logger.warn('Failed to parse structured response as JSON', {
           error: error instanceof Error ? error.message : String(error),
-          responsePreview: text.substring(0, 200) 
+          responsePreview: text.substring(0, 200)
         });
       }
     }
 
-    // Calculate cache metrics for usage object
-    const cachedTokens = (usage as any)?.prompt_tokens_details?.cached_tokens ?? 0;
-    const totalPromptTokens = usage?.prompt_tokens ?? 0;
-    const cacheHitRate = totalPromptTokens > 0 
+    const cachedTokens = response.usage?.input_tokens_details?.cached_tokens ?? 0;
+    const totalPromptTokens = response.usage?.input_tokens ?? 0;
+    const cacheHitRate = totalPromptTokens > 0
       ? `${((cachedTokens / totalPromptTokens) * 100).toFixed(2)}%`
       : '0.00%';
 
-    const usageData = usage
+    const usageData = response.usage
       ? {
-          promptTokens: usage.prompt_tokens ?? 0,
-          completionTokens: usage.completion_tokens ?? 0,
-          totalTokens: usage.total_tokens ?? 0,
-          cachedTokens: cachedTokens,
-          cacheHitRate: cacheHitRate
+          promptTokens: response.usage.input_tokens ?? 0,
+          completionTokens: response.usage.output_tokens ?? 0,
+          totalTokens: response.usage.total_tokens ?? 0,
+          cachedTokens,
+          cacheHitRate
         }
       : undefined;
 
