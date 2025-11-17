@@ -85,6 +85,18 @@ async function logTokenUsageToDatabase(data: TokenUsageData): Promise<void> {
   }
 
   try {
+    // Prepare values for new columns
+    const totalTokens = data.inputTokens + data.outputTokens;
+    
+    const cachedTokens = data.cachedTokens;
+    // cacheHitRate may be string like "45.67%" or number; store as number (0-100)
+    let cacheHitRateNum: number | null = null;
+    if (typeof data.cacheHitRate === 'string') {
+      cacheHitRateNum = parseFloat(data.cacheHitRate.replace('%', ''));
+    } else if (typeof data.cacheHitRate === 'number') {
+      cacheHitRateNum = data.cacheHitRate;
+    }
+
     const { data: result, error } = await supabaseAdmin.rpc('log_ai_interaction', {
       p_user_id: data.userId,
       p_prompt_id: data.promptID,
@@ -92,7 +104,10 @@ async function logTokenUsageToDatabase(data: TokenUsageData): Promise<void> {
       p_cognitive_score: data.cognitiveScore,
       p_purpose_used: data.purposeUsed,
       p_input_tokens: data.inputTokens,
-      p_output_tokens: data.outputTokens
+      p_output_tokens: data.outputTokens,
+      p_total_tokens: totalTokens,
+      p_cached_tokens: cachedTokens,
+      p_cache_hit_rate: cacheHitRateNum
     });
 
     if (error) {
@@ -110,7 +125,9 @@ async function logTokenUsageToDatabase(data: TokenUsageData): Promise<void> {
       userId: data.userId,
       model: data.modelUsed,
       purpose: data.purposeUsed,
-      totalTokens: data.inputTokens + data.outputTokens
+      totalTokens,
+      cachedTokens,
+      cacheHitRate: cacheHitRateNum
     });
   } catch (error) {
     logger.error('Failed to log token usage to database', {

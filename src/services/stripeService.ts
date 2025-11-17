@@ -38,9 +38,11 @@ export async function createCheckoutSession(params: CreateCheckoutSessionParams)
       cancelUrl,
     } = params;
 
-    // If lookup_key is provided, fetch the price
+    // Determine price to use
     let priceToUse = priceId;
-    if (lookupKey && !priceId) {
+    
+    // If no priceId but lookupKey provided, fetch the price
+    if (!priceToUse && lookupKey) {
       const prices = await stripe.prices.list({
         lookup_keys: [lookupKey],
         expand: ['data.product'],
