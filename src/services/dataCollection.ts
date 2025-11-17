@@ -22,6 +22,19 @@ export interface TokenUsageData {
   cacheHitRate?: string; // Cache hit rate percentage
 }
 
+function parseCacheHitRate(value?: string | number): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const parsed = parseFloat(value.replace('%', ''));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  return null;
+}
+
 /**
  * Generates a unique prompt ID
  */
@@ -87,17 +100,11 @@ async function logTokenUsageToDatabase(data: TokenUsageData): Promise<void> {
   try {
     // Prepare values for new columns
     const totalTokens = data.inputTokens + data.outputTokens;
-    
-    const cachedTokens = data.cachedTokens;
-    // cacheHitRate may be string like "45.67%" or number; store as number (0-100)
-    let cacheHitRateNum: number | null = null;
-    if (typeof data.cacheHitRate === 'string') {
-      cacheHitRateNum = parseFloat(data.cacheHitRate.replace('%', ''));
-    } else if (typeof data.cacheHitRate === 'number') {
-      cacheHitRateNum = data.cacheHitRate;
-    }
 
-    const { data: result, error } = await supabaseAdmin.rpc('log_ai_interaction', {
+    const cachedTokens = data.cachedTokens ?? 0;
+    const cacheHitRateNum = parseCacheHitRate(data.cacheHitRate);
+
+    const rpcPayload = {
       p_user_id: data.userId,
       p_prompt_id: data.promptID,
       p_model_used: data.modelUsed,
@@ -108,13 +115,59 @@ async function logTokenUsageToDatabase(data: TokenUsageData): Promise<void> {
       p_total_tokens: totalTokens,
       p_cached_tokens: cachedTokens,
       p_cache_hit_rate: cacheHitRateNum
-    });
+    };
+
+    const insertPayload = {
+      user_id: data.userId,
+      prompt_id: data.promptID,
+      model_used: data.modelUsed,
+      cognitive_score: data.cognitiveScore,
+      purpose_used: data.purposeUsed,
+      input_tokens: data.inputTokens,
+      output_tokens: data.outputTokens,
+      total_tokens: totalTokens,
+      cached_tokens: cachedTokens,
+      cache_hit_rate: cacheHitRateNum
+    };
+
+    const { data: result, error } = await supabaseAdmin.rpc('log_ai_interaction', rpcPayload);
 
     if (error) {
-      logger.error('Failed to log token usage to database', {
-        error: error.message,
+      const functionMissing = error.message?.includes('Could not find the function public.log_ai_interaction');
+
+      if (!functionMissing) {
+        logger.error('Failed to log token usage to database', {
+          error: error.message,
+          promptID: data.promptID,
+          userId: data.userId
+        });
+        return;
+      }
+
+      const { data: fallbackResult, error: fallbackError } = await supabaseAdmin
+        .from('ai_interactions')
+        .insert([insertPayload])
+        .select('id')
+        .single();
+
+      if (fallbackError) {
+        logger.error('Failed to log token usage via fallback insert', {
+          error: fallbackError.message,
+          promptID: data.promptID,
+          userId: data.userId
+        });
+        return;
+      }
+
+      logger.info('Token usage logged to database via fallback insert', {
+        interactionId: fallbackResult?.id,
         promptID: data.promptID,
-        userId: data.userId
+        userId: data.userId,
+        model: data.modelUsed,
+        purpose: data.purposeUsed,
+        totalTokens,
+        cachedTokens,
+        cacheHitRate: cacheHitRateNum
       });
       return;
     }
