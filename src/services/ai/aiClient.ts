@@ -90,43 +90,41 @@ When generating questions, consider BOTH the complexity of the user's prompt AND
     // Structured Response formatting 
     const cached_response_format = {
       type: 'json_schema' as const,
-      json_schema: {
-        name: 'prompt_analysis',
-        strict: true,
-        schema: {
-          type: 'object',
-          properties: {
-            complexityScore: {
-              type: 'number',
-              description: 'Score from 0 to 10 reflecting the complexity of the prompt topic number of possible variables. More complexity and/or higher possible variables raises this score'
-            },
-            qualityScore: {
-              type: 'number',
-              description: 'Score from 0 to 10 rating the quality of the original prompt'
-            },
-            cognitiveLoad: { 
-              type: 'number',
-              description: 'Score from 0 to 10 which represents how much reasoning an AI model would need to generate a meaningful response; determined by factors such as the abstractness, depth, and multi-step logic required by the prompt — for example, simple factual questions yield low scores, while analytical, creative, or philosophical prompts yield higher ones.'
-            },
-            questions: {
-              type: 'array',
-              description: 'Between 2 and 8 multiple choice questions to the user to help refine the prompt. The number of questions should be determined by BOTH the complexityScore you assign AND the user\'s desired prompt depth mentioned in the input. Higher complexity scores and higher prompt depth values should result in more questions. For low complexity score prompts with low depth (120-200 words), ask 2-4 questions. For high complexity prompts with high depth (500-600 words), ask 6-8 questions. DO not ask questions regarding expected response length from the engineered prompt.',
-              items: { type: 'object',
-                properties: {
-                  question: { type: 'string', description: 'The question to ask the user' },
-                  a: { type: 'string', description: 'First answer option' },
-                  b: { type: 'string', description: 'Second answer option' },
-                  c: { type: 'string', description: 'Third answer option' },
-                  d: { type: 'string', description: 'Fourth answer option' }
-                },
-                required: ['question', 'a', 'b', 'c', 'd'],
-                additionalProperties: false
-              }
-            }
+      name: 'prompt_analysis',
+      strict: true,
+      schema: {
+        type: 'object',
+        properties: {
+          complexityScore: {
+            type: 'number',
+            description: 'Score from 0 to 10 reflecting the complexity of the prompt topic number of possible variables. More complexity and/or higher possible variables raises this score'
           },
-          required: ['complexityScore', 'qualityScore', 'cognitiveLoad', 'questions'],
-          additionalProperties: false
-        }
+          qualityScore: {
+            type: 'number',
+            description: 'Score from 0 to 10 rating the quality of the original prompt'
+          },
+          cognitiveLoad: { 
+            type: 'number',
+            description: 'Score from 0 to 10 which represents how much reasoning an AI model would need to generate a meaningful response; determined by factors such as the abstractness, depth, and multi-step logic required by the prompt — for example, simple factual questions yield low scores, while analytical, creative, or philosophical prompts yield higher ones.'
+          },
+          questions: {
+            type: 'array',
+            description: 'Between 2 and 8 multiple choice questions to the user to help refine the prompt. The number of questions should be determined by BOTH the complexityScore you assign AND the user\'s desired prompt depth mentioned in the input. Higher complexity scores and higher prompt depth values should result in more questions. For low complexity score prompts with low depth (120-200 words), ask 2-4 questions. For high complexity prompts with high depth (500-600 words), ask 6-8 questions. DO not ask questions regarding expected response length from the engineered prompt.',
+            items: { type: 'object',
+              properties: {
+                question: { type: 'string', description: 'The question to ask the user' },
+                a: { type: 'string', description: 'First answer option' },
+                b: { type: 'string', description: 'Second answer option' },
+                c: { type: 'string', description: 'Third answer option' },
+                d: { type: 'string', description: 'Fourth answer option' }
+              },
+              required: ['question', 'a', 'b', 'c', 'd'],
+              additionalProperties: false
+            }
+          }
+        },
+        required: ['complexityScore', 'qualityScore', 'cognitiveLoad', 'questions'],
+        additionalProperties: false
       }
     };
 
