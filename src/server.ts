@@ -2,7 +2,10 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rawBody from 'fastify-raw-body';
+import fastifyStatic from '@fastify/static';
 import { fileURLToPath } from 'url';
+import path from 'path';
+import { existsSync } from 'fs';
 import { config } from './config.js';
 import { logger } from './utils/logger.js';
 import rateLimitPlugin from './middleware/rateLimit.js';
@@ -13,6 +16,9 @@ import { refine } from './api/tools/refine.js';
 import { adminRoutes } from './api/admin/admin.js';
 import { userRoutes } from './api/users/users.js';
 import { stripeRoutes } from './api/stripe.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const fastify = Fastify({
   logger: false // Using winston instead
@@ -140,6 +146,21 @@ async function start() {
     fastify.post('/complete', { preHandler: verifyToken }, complete);
     fastify.post('/refine', { preHandler: verifyToken }, refine);
 
+    // Serve static frontend assets (including images like /images/frog_promptr.png) if build exists
+    const staticRoot = path.resolve(__dirname, '../../siteFrontend/dist');
+    if (existsSync(staticRoot)) {
+      await fastify.register(fastifyStatic, {
+        root: staticRoot,
+        prefix: '/',
+        decorateReply: false,
+        cacheControl: true,
+        maxAge: '1d'
+      });
+      logger.info('Serving static assets', { staticRoot });
+    } else {
+      logger.warn('Static assets directory not found, skipping static hosting', { staticRoot });
+    }
+
     // 404 handler
     fastify.setNotFoundHandler((request, reply) => {
       reply.status(404).send({ success: false, error: 'Route not found' });
@@ -165,7 +186,6 @@ async function start() {
 }
 
 // Start the server (ES module check)
-const __filename = fileURLToPath(import.meta.url);
 start();
 
 
