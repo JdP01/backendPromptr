@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { verifyToken } from '../../middleware/verifyToken.js';
 import { getUserProfile } from '../../services/users/profileService.js';
+import { getUserLiveData } from '../../services/users/liveDataService.js';
 
 export async function userRoutes(fastify: FastifyInstance) {
   
@@ -64,6 +65,36 @@ export async function userRoutes(fastify: FastifyInstance) {
       } catch (error) {
         console.error('Error fetching profile:', error);
         reply.status(500).send({ error: 'Failed to fetch profile' });
+      }
+    }
+  );
+
+  /**
+   * GET /users/live-data
+   * Returns live user data including subscription and prompt statistics
+   */
+  fastify.get(
+    '/users/live-data',
+    {
+      preHandler: [verifyToken]
+    },
+    async (request, reply) => {
+      try {
+        const userId = request.userId!;
+        const liveData = await getUserLiveData(userId);
+
+        if (!liveData) {
+          reply.status(404).send({ error: 'User data not found' });
+          return;
+        }
+
+        reply.send({
+          success: true,
+          data: liveData
+        });
+      } catch (error) {
+        console.error('Error fetching live data:', error);
+        reply.status(500).send({ error: 'Failed to fetch live data' });
       }
     }
   );

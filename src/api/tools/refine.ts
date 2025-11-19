@@ -19,7 +19,7 @@ const refineSchema = z.object({
   cognitiveLoad: z.number().min(0).max(10),
   promptID: z.string(),
   promptDepth: z.number().min(120).max(600).optional().default(300), // Words for prompt length
-  responseLength: z.number().min(100).max(1500).optional().default(500), // Expected response length
+  responseLength: z.number().min(100).max(1500).optional().default(300), // Expected response length
 });
 
 // No AIClient instance needed; use aiPrompt module directly
