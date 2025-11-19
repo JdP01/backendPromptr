@@ -115,6 +115,40 @@ export async function userRoutes(fastify: FastifyInstance) {
   );
 
   /**
+   * DELETE /delete
+   * Deletes the authenticated user's account and all associated data
+   */
+  fastify.delete(
+    '/delete',
+    {
+      preHandler: [verifyToken]
+    },
+    async (request, reply) => {
+      try {
+        const userId = request.userId!;
+
+        // Delete user from Supabase Auth (cascade will handle related data)
+        const { supabaseAdmin } = await import('../../services/supabase/supabaseAdmin.js');
+        const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
+
+        if (error) {
+          console.error('Error deleting user:', error);
+          reply.status(500).send({ error: 'Failed to delete account' });
+          return;
+        }
+
+        reply.send({
+          success: true,
+          message: 'Account deleted successfully'
+        });
+      } catch (error) {
+        console.error('Error deleting account:', error);
+        reply.status(500).send({ error: 'Failed to delete account' });
+      }
+    }
+  );
+
+  /**
    * GET /live-data
    * Returns live user data including subscription and prompt statistics
    */
