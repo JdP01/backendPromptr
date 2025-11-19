@@ -177,4 +177,134 @@ export async function userRoutes(fastify: FastifyInstance) {
       }
     }
   );
+
+  /**
+   * GET /analytics
+   * Returns user analytics including token usage by model and purpose
+   */
+  fastify.get(
+    '/analytics',
+    {
+      preHandler: [verifyToken]
+    },
+    async (request, reply) => {
+      try {
+        const userId = request.userId!;
+        const { supabaseAdmin } = await import('../../services/supabase/supabaseAdmin.js');
+
+        // Fetch all AI interactions for the user
+        const { data: interactions, error } = await supabaseAdmin
+          .from('ai_interactions')
+          .select('*')
+          .eq('user_id', userId);
+
+        if (error) {
+          console.error('Error fetching analytics:', error);
+          reply.status(500).send({ error: 'Failed to fetch analytics' });
+          return;
+        }
+
+        if (!interactions || interactions.length === 0) {
+          reply.send({
+            success: true,
+            data: {
+              overall: {
+                totalPrompts: 0,
+                avgInputTokens: 0,
+                avgOutputTokens: 0
+              },
+              byModel: [],
+              byPurpose: []
+            }
+          });
+          return;
+        }
+
+        // Count unique prompts
+        const uniquePromptIds = new Set(interactions.map(i => i.prompt_id));
+        const totalPrompts = uniquePromptIds.size;
+
+        // Calculate overall averages
+        const totalInputTokens = interactions.reduce((sum, i) => sum + i.input_tokens, 0);
+        const totalOutputTokens = interactions.reduce((sum, i) => sum + i.output_tokens, 0);
+        const avgInputTokens = totalInputTokens / interactions.length;
+        const avgOutputTokens = totalOutputTokens / interactions.length;
+
+        // Group by model
+        const byModel = Object.values(
+          interactions.reduce((acc: any, interaction) => {
+            const model = interaction.model_used;
+            if (!acc[model]) {
+              acc[model] = {
+                model,
+                count: 0,
+                totalInputTokens: 0,
+                totalOutputTokens: 0,
+                totalCognitiveScore: 0,
+                cognitiveScoreCount: 0
+              };
+            }
+            acc[model].count++;
+            acc[model].totalInputTokens += interaction.input_tokens;
+            acc[model].totalOutputTokens += interaction.output_tokens;
+            if (interaction.cognitive_score !== null) {
+              acc[model].totalCognitiveScore += interaction.cognitive_score;
+              acc[model].cognitiveScoreCount++;
+            }
+            return acc;
+          }, {})
+        ).map((model: any) => ({
+          model: model.model,
+          count: model.count,
+          avgInputTokens: model.totalInputTokens / model.count,
+          avgOutputTokens: model.totalOutputTokens / model.count,
+          totalInputTokens: model.totalInputTokens,
+          totalOutputTokens: model.totalOutputTokens,
+          avgCognitiveScore: model.cognitiveScoreCount > 0 
+            ? model.totalCognitiveScore / model.cognitiveScoreCount 
+            : null
+        }));
+
+        // Group by purpose
+        const byPurpose = Object.values(
+          interactions.reduce((acc: any, interaction) => {
+            const purpose = interaction.purpose_used;
+            if (!acc[purpose]) {
+              acc[purpose] = {
+                purpose,
+                count: 0,
+                totalInputTokens: 0,
+                totalOutputTokens: 0
+              };
+            }
+            acc[purpose].count++;
+            acc[purpose].totalInputTokens += interaction.input_tokens;
+            acc[purpose].totalOutputTokens += interaction.output_tokens;
+            return acc;
+          }, {})
+        ).map((purpose: any) => ({
+          purpose: purpose.purpose,
+          count: purpose.count,
+          avgInputTokens: purpose.totalInputTokens / purpose.count,
+          avgOutputTokens: purpose.totalOutputTokens / purpose.count
+        }));
+
+        reply.send({
+          success: true,
+          data: {
+            overall: {
+              totalPrompts,
+              avgInputTokens,
+              avgOutputTokens
+            },
+            byModel,
+            byPurpose
+          }
+        });
+      } catch (error) {
+        console.error('Error fetching analytics:', error);
+        reply.status(500).send({ error: 'Failed to fetch analytics' });
+      }
+    }
+  );
 }
