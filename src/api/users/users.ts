@@ -6,12 +6,12 @@ import { getUserLiveData } from '../../services/users/liveDataService.js';
 export async function userRoutes(fastify: FastifyInstance) {
   
   /**
-   * GET /users/dashboard
+   * GET /dashboard
    * Returns regular user dashboard data
    * Requires authentication
    */
   fastify.get(
-    '/users/dashboard',
+    '/dashboard',
     {
       preHandler: [verifyToken]
     },
@@ -40,11 +40,11 @@ export async function userRoutes(fastify: FastifyInstance) {
   );
 
   /**
-   * GET /users/profile
+   * GET /profile
    * Returns the authenticated user's profile
    */
   fastify.get(
-    '/users/profile',
+    '/profile',
     {
       preHandler: [verifyToken]
     },
@@ -70,11 +70,56 @@ export async function userRoutes(fastify: FastifyInstance) {
   );
 
   /**
-   * GET /users/live-data
+   * PATCH /profile
+   * Updates the authenticated user's profile
+   */
+  fastify.patch(
+    '/profile',
+    {
+      preHandler: [verifyToken]
+    },
+    async (request, reply) => {
+      try {
+        const userId = request.userId!;
+        const { display_name } = request.body as { display_name?: string };
+
+        if (!display_name || display_name.trim().length === 0) {
+          reply.status(400).send({ error: 'Display name is required' });
+          return;
+        }
+
+        // Update profile in database
+        const { supabaseAdmin } = await import('../../services/supabase/supabaseAdmin.js');
+        const { data, error } = await supabaseAdmin
+          .from('profiles')
+          .update({ display_name: display_name.trim() })
+          .eq('user_id', userId)
+          .select()
+          .single();
+
+        if (error) {
+          console.error('Error updating profile:', error);
+          reply.status(500).send({ error: 'Failed to update profile' });
+          return;
+        }
+
+        reply.send({
+          success: true,
+          profile: data
+        });
+      } catch (error) {
+        console.error('Error updating profile:', error);
+        reply.status(500).send({ error: 'Failed to update profile' });
+      }
+    }
+  );
+
+  /**
+   * GET /live-data
    * Returns live user data including subscription and prompt statistics
    */
   fastify.get(
-    '/users/live-data',
+    '/live-data',
     {
       preHandler: [verifyToken]
     },
