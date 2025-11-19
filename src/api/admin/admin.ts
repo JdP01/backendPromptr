@@ -34,12 +34,22 @@ export async function adminRoutes(fastify: FastifyInstance) {
           throw profilesError;
         }
 
+        // Get active subscribers from user_subscriptions table
+        const { data: activeSubscriptions, error: subsError } = await supabaseAdmin
+          .from('user_subscriptions')
+          .select('user_id')
+          .eq('subscription_status', 'active');
+
+        if (subsError) {
+          console.error('Error fetching subscriptions:', subsError);
+        }
+
         // Get user counts by role
         const userStats = {
           total: allProfiles?.length || 0,
           admins: allProfiles?.filter((p: any) => p.role === 'admin' || p.role === 'superadmin').length || 0,
           users: allProfiles?.filter((p: any) => p.role === 'user').length || 0,
-          subscribers: allProfiles?.filter((p: any) => p.subscription_status === true).length || 0
+          subscribers: activeSubscriptions?.length || 0
         };
 
         reply.send({
