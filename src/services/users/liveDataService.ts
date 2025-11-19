@@ -56,10 +56,10 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
       }
     }
 
-    // Fetch prompt stats for current billing cycle
+    // Fetch prompt stats for current billing cycle (count unique prompt_ids)
     const { data: currentCyclePrompts, error: currentError } = await supabaseAdmin
       .from('ai_interactions')
-      .select('id')
+      .select('prompt_id')
       .eq('user_id', userId)
       .gte('created_at', billingCycleStart.toISOString());
 
@@ -67,17 +67,27 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
       console.error('Error fetching current cycle prompts:', currentError);
     }
 
-    // Fetch lifetime prompt count
-    const { count: lifetimeCount, error: lifetimeError } = await supabaseAdmin
+    // Count unique prompt IDs for current cycle
+    const uniqueCurrentCyclePrompts = currentCyclePrompts 
+      ? new Set(currentCyclePrompts.map(p => p.prompt_id)).size 
+      : 0;
+
+    // Fetch lifetime prompts (all prompt_ids)
+    const { data: lifetimePrompts, error: lifetimeError } = await supabaseAdmin
       .from('ai_interactions')
-      .select('*', { count: 'exact', head: true })
+      .select('prompt_id')
       .eq('user_id', userId);
 
     if (lifetimeError) {
       console.error('Error fetching lifetime prompts:', lifetimeError);
     }
 
-    // Fetch past 7 days data for chart
+    // Count unique prompt IDs for lifetime
+    const uniqueLifetimePrompts = lifetimePrompts 
+      ? new Set(lifetimePrompts.map(p => p.prompt_id)).size 
+      : 0;
+
+    // Fetch past 7 days data for chart (count unique prompt_ids per day)
     const past7DaysData: number[] = [];
     for (let i = 6; i >= 0; i--) {
       const dayStart = new Date();
@@ -87,14 +97,18 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
       const dayEnd = new Date(dayStart);
       dayEnd.setHours(23, 59, 59, 999);
 
-      const { count } = await supabaseAdmin
+      const { data: dayPrompts } = await supabaseAdmin
         .from('ai_interactions')
-        .select('*', { count: 'exact', head: true })
+        .select('prompt_id')
         .eq('user_id', userId)
         .gte('created_at', dayStart.toISOString())
         .lte('created_at', dayEnd.toISOString());
 
-      past7DaysData.push(count || 0);
+      const uniquePromptsForDay = dayPrompts 
+        ? new Set(dayPrompts.map(p => p.prompt_id)).size 
+        : 0;
+      
+      past7DaysData.push(uniquePromptsForDay);
     }
 
     // Fetch ratings (thumbs up/down)
@@ -113,8 +127,8 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
         isOverride: subscription?.override || false
       },
       promptStats: {
-        currentBillingCycle: currentCyclePrompts?.length || 0,
-        lifetimeTotal: lifetimeCount || 0,
+        currentBillingCycle: uniqueCurrentCyclePrompts,
+        lifetimeTotal: uniqueLifetimePrompts,
         past7Days: past7DaysData,
         thumbsUpCount,
         thumbsDownCount,
