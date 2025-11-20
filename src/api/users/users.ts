@@ -224,12 +224,8 @@ export async function userRoutes(fastify: FastifyInstance) {
 
         // Pricing per model (per 1M tokens)
         const modelPricing: Record<string, { input: number; output: number }> = {
-          'gpt-4o': { input: 2.50, output: 10.00 },
-          'gpt-4o-mini': { input: 0.150, output: 0.600 },
-          'o1': { input: 15.00, output: 60.00 },
-          'o1-mini': { input: 3.00, output: 12.00 },
-          'claude-3-5-sonnet-20241022': { input: 3.00, output: 15.00 },
-          'claude-3-5-haiku-20241022': { input: 1.00, output: 5.00 }
+          'gpt-5': { input: 2.50, output: 10.00 },
+          'gpt-5-mini': { input: 0.150, output: 0.600 }
         };
 
         // Count unique prompts
