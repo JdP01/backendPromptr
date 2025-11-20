@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { verifyToken } from '../../middleware/verifyToken.js';
+import { requireAdmin } from '../../middleware/requireAdmin.js';
 import { getUserProfile } from '../../services/users/profileService.js';
 import { getUserLiveData } from '../../services/users/liveDataService.js';
 
@@ -181,11 +182,12 @@ export async function userRoutes(fastify: FastifyInstance) {
   /**
    * GET /analytics
    * Returns user analytics including token usage by model and purpose
+   * Requires admin access
    */
   fastify.get(
     '/analytics',
     {
-      preHandler: [verifyToken]
+      preHandler: [verifyToken, requireAdmin]
     },
     async (request, reply) => {
       try {
@@ -220,6 +222,16 @@ export async function userRoutes(fastify: FastifyInstance) {
           return;
         }
 
+        // Pricing per model (per 1M tokens)
+        const modelPricing: Record<string, { input: number; output: number }> = {
+          'gpt-4o': { input: 2.50, output: 10.00 },
+          'gpt-4o-mini': { input: 0.150, output: 0.600 },
+          'o1': { input: 15.00, output: 60.00 },
+          'o1-mini': { input: 3.00, output: 12.00 },
+          'claude-3-5-sonnet-20241022': { input: 3.00, output: 15.00 },
+          'claude-3-5-haiku-20241022': { input: 1.00, output: 5.00 }
+        };
+
         // Count unique prompts
         const uniquePromptIds = new Set(interactions.map(i => i.prompt_id));
         const totalPrompts = uniquePromptIds.size;
@@ -229,6 +241,14 @@ export async function userRoutes(fastify: FastifyInstance) {
         const totalOutputTokens = interactions.reduce((sum, i) => sum + i.output_tokens, 0);
         const avgInputTokens = totalInputTokens / interactions.length;
         const avgOutputTokens = totalOutputTokens / interactions.length;
+
+        // Calculate overall cost
+        const totalCost = interactions.reduce((sum, i) => {
+          const pricing = modelPricing[i.model_used] || { input: 0, output: 0 };
+          const inputCost = (i.input_tokens / 1000000) * pricing.input;
+          const outputCost = (i.output_tokens / 1000000) * pricing.output;
+          return sum + inputCost + outputCost;
+        }, 0);
 
         // Group by model
         const byModel = Object.values(
@@ -241,7 +261,8 @@ export async function userRoutes(fastify: FastifyInstance) {
                 totalInputTokens: 0,
                 totalOutputTokens: 0,
                 totalCognitiveScore: 0,
-                cognitiveScoreCount: 0
+                cognitiveScoreCount: 0,
+                totalCost: 0
               };
             }
             acc[model].count++;
@@ -251,6 +272,11 @@ export async function userRoutes(fastify: FastifyInstance) {
               acc[model].totalCognitiveScore += interaction.cognitive_score;
               acc[model].cognitiveScoreCount++;
             }
+            // Calculate cost for this interaction
+            const pricing = modelPricing[model] || { input: 0, output: 0 };
+            const inputCost = (interaction.input_tokens / 1000000) * pricing.input;
+            const outputCost = (interaction.output_tokens / 1000000) * pricing.output;
+            acc[model].totalCost += inputCost + outputCost;
             return acc;
           }, {})
         ).map((model: any) => ({
@@ -262,7 +288,9 @@ export async function userRoutes(fastify: FastifyInstance) {
           totalOutputTokens: model.totalOutputTokens,
           avgCognitiveScore: model.cognitiveScoreCount > 0 
             ? model.totalCognitiveScore / model.cognitiveScoreCount 
-            : null
+            : null,
+          totalCost: model.totalCost,
+          avgCostPerCall: model.totalCost / model.count
         }));
 
         // Group by purpose
@@ -274,19 +302,27 @@ export async function userRoutes(fastify: FastifyInstance) {
                 purpose,
                 count: 0,
                 totalInputTokens: 0,
-                totalOutputTokens: 0
+                totalOutputTokens: 0,
+                totalCost: 0
               };
             }
             acc[purpose].count++;
             acc[purpose].totalInputTokens += interaction.input_tokens;
             acc[purpose].totalOutputTokens += interaction.output_tokens;
+            // Calculate cost for this interaction
+            const pricing = modelPricing[interaction.model_used] || { input: 0, output: 0 };
+            const inputCost = (interaction.input_tokens / 1000000) * pricing.input;
+            const outputCost = (interaction.output_tokens / 1000000) * pricing.output;
+            acc[purpose].totalCost += inputCost + outputCost;
             return acc;
           }, {})
         ).map((purpose: any) => ({
           purpose: purpose.purpose,
           count: purpose.count,
           avgInputTokens: purpose.totalInputTokens / purpose.count,
-          avgOutputTokens: purpose.totalOutputTokens / purpose.count
+          avgOutputTokens: purpose.totalOutputTokens / purpose.count,
+          totalCost: purpose.totalCost,
+          avgCostPerCall: purpose.totalCost / purpose.count
         }));
 
         reply.send({
@@ -295,7 +331,8 @@ export async function userRoutes(fastify: FastifyInstance) {
             overall: {
               totalPrompts,
               avgInputTokens,
-              avgOutputTokens
+              avgOutputTokens,
+              totalCost
             },
             byModel,
             byPurpose
