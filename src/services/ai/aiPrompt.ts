@@ -82,7 +82,7 @@ export async function refinePrompt(req: RefinePromptRequest): Promise<RefineProm
   const openai = new OpenAI({ apiKey: config.openaiApiKey });
 
   // Choose model by cognitive load (<4 => mini, else full)
-  const model = req.cognitiveLoad < 4 ? 'gpt-5-mini' : 'gpt-5';
+  const model = req.cognitiveLoad < 5 ? 'gpt-5-mini' : 'gpt-5';
   logger.info('RefinePrompt: selecting model', { model, cognitiveLoad: req.cognitiveLoad });
 
   const prompt = buildRefinementInstruction(req);
