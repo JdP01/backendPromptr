@@ -181,7 +181,7 @@ export async function userRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /analytics
-   * Returns user analytics including token usage by model and purpose
+   * Returns analytics for all users including token usage by model and purpose
    * Requires admin access
    */
   fastify.get(
@@ -191,14 +191,12 @@ export async function userRoutes(fastify: FastifyInstance) {
     },
     async (request, reply) => {
       try {
-        const userId = request.userId!;
         const { supabaseAdmin } = await import('../../services/supabase/supabaseAdmin.js');
 
-        // Fetch all AI interactions for the user
+        // Fetch all AI interactions across all users (admin view)
         const { data: interactions, error } = await supabaseAdmin
           .from('ai_interactions')
-          .select('*')
-          .eq('user_id', userId);
+          .select('*');
 
         if (error) {
           console.error('Error fetching analytics:', error);
