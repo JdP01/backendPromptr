@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { refinePrompt } from '../../services/ai/aiPrompt.js';
 import { logger } from '../../utils/logger.js';
 import { logTokenUsage, generatePromptID } from '../../services/dataCollection.js';
+import { questionsCache } from '../../services/questionsCache.js';
 
 const questionSchema = z.object({
   question: z.string(),
@@ -14,7 +15,6 @@ const questionSchema = z.object({
 
 const refineSchema = z.object({
   originalPrompt: z.string().min(1),
-  questions: z.array(questionSchema),
   answers: z.record(z.string()),
   cognitiveLoad: z.number().min(0).max(10),
   promptID: z.string(),
@@ -28,9 +28,38 @@ export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
   try {
     const validatedRequest = refineSchema.parse(request.body);
 
-    const result = await refinePrompt(validatedRequest);
+    logger.info('Received refine request', { 
+      promptID: validatedRequest.promptID,
+      userId: request.userId 
+    });
+
+    // Fetch the original questions from cache using promptID
+    const storedQuestions = questionsCache.get(validatedRequest.promptID);
+
+    if (!storedQuestions) {
+      logger.error('Questions not found in cache', {
+        promptID: validatedRequest.promptID
+      });
+      return reply.status(400).send({
+        success: false,
+        error: 'Session expired or invalid promptID. Please start a new session.'
+      });
+    }
+
+    logger.info('Using stored questions from cache', {
+      promptID: validatedRequest.promptID,
+      questionCount: storedQuestions.length
+    });
+
+    // Pass stored questions to refinePrompt
+    const result = await refinePrompt({
+      ...validatedRequest,
+      questions: storedQuestions
+    });
     
-    logger.info('Received promptID from client', { promptID: validatedRequest.promptID });
+    // Clean up cache after successful refinement
+    questionsCache.delete(validatedRequest.promptID);
+    logger.info('Cleaned up questions from cache', { promptID: validatedRequest.promptID });
     
     // Log token usage to CSV and database
     if (result.usage) {

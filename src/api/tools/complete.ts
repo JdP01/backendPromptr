@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AIClient, type CompletionRequest } from '../../services/ai/aiClient.js';
 import { logger } from '../../utils/logger.js';
 import { logTokenUsage, generatePromptID } from '../../services/dataCollection.js';
+import { questionsCache } from '../../services/questionsCache.js';
 
 const completionSchema = z.object({
   prompt: z.string().min(1),
@@ -42,7 +43,16 @@ export const complete = async (request: FastifyRequest, reply: FastifyReply) => 
     
     logger.info('Generated promptID for this session', { promptID });
     
-    // Log token usage to CSV and database
+    // Store questions in memory cache for validation in /refine
+    if (result.structuredData?.questions) {
+      questionsCache.set(promptID, result.structuredData.questions, request.userId);
+      logger.info('Stored questions in cache', { 
+        promptID, 
+        questionCount: result.structuredData.questions.length 
+      });
+    }
+    
+    // Log token usage to CSV and database (without questions data)
     if (result.usage && result.structuredData) {
       await logTokenUsage({
         promptID,
