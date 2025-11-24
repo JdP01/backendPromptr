@@ -6,7 +6,6 @@ interface CompletionRequest {
   prompt: string;
   maxTokens?: number;
   temperature?: number;
-  promptDepth?: number; // 120-600 words for prompt depth
 }
 
 interface MultipleChoiceQuestion {
@@ -54,16 +53,13 @@ class AIClient {
     logger.info(`Processing completion request with provider: ${this.provider}`);
     
     // Hardcoded prompt instruction
-    const instruction = 'You are an expert prompt engineer. Analyze the following user prompt carefully. Consider its complexity, clarity, and the depth of response it would require. Based on your analysis, generate 2-8 multiple choice questions that will help refine and improve the prompt. The number of questions should scale with both the prompt\'s complexity and the user\'s desired prompt depth - simpler prompts with low depth (120-200 words) should get 2-4 questions, while complex prompts with high depth (500-600 words) should get 6-8 questions. Each question should focus on clarifying ambiguity, adding specificity, or exploring different angles of the topic.';
+    const instruction = 'You are an expert prompt engineer. Analyze the following user prompt carefully. Consider its complexity, clarity, and the depth of response it would require. Based on your analysis, generate 2-8 multiple choice questions that will help refine and improve the prompt. The number of questions should scale with the prompt\'s complexity - simpler prompts should get 2-4 questions, while complex prompts should get 6-8 questions. Each question should focus on clarifying ambiguity, adding specificity, or exploring different angles of the topic.';
     
-    const promptDepth = request.promptDepth || 300;
     const combinedPrompt = `${instruction}
 
 User's prompt to analyze: ${request.prompt}
 
-User's desired prompt depth: ${promptDepth} words (this indicates how detailed they want the refined prompt to be)
-
-When generating questions, consider BOTH the complexity of the user's prompt AND their desired prompt depth. More complex prompts and higher depth requirements should result in more clarifying questions (2-8 total).`;
+When generating questions, consider the complexity of the user's prompt. More complex prompts should result in more clarifying questions (2-8 total).`;
     
     const enhancedRequest = {
       ...request,
@@ -109,7 +105,7 @@ When generating questions, consider BOTH the complexity of the user's prompt AND
           },
           questions: {
             type: 'array',
-            description: 'Between 2 and 8 multiple choice questions to the user to help refine the prompt. The number of questions should be determined by BOTH the complexityScore you assign AND the user\'s desired prompt depth mentioned in the input. Higher complexity scores and higher prompt depth values should result in more questions. For low complexity score prompts with low depth (120-200 words), ask 2-4 questions. For high complexity prompts with high depth (500-600 words), ask 6-8 questions. DO not ask questions regarding expected response length from the engineered prompt.',
+            description: 'Between 2 and 8 multiple choice questions to the user to help refine the prompt. The number of questions should be determined by the complexityScore you assign. Higher complexity scores should result in more questions. For low complexity prompts, ask 2-4 questions. For high complexity prompts, ask 6-8 questions. DO not ask questions regarding expected response length from the engineered prompt.',
             items: { type: 'object',
               properties: {
                 question: { type: 'string', description: 'The question to ask the user' },

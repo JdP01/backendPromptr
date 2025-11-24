@@ -18,9 +18,17 @@ const refineSchema = z.object({
   answers: z.record(z.string()),
   cognitiveLoad: z.number().min(0).max(10),
   promptID: z.string(),
-  promptDepth: z.number().min(120).max(600).optional().default(300), // Words for prompt length
+  loadingAnswer: z.enum(['a', 'b', 'c', 'd']).optional(), // Loading question answer
   responseLength: z.number().min(100).max(1500).optional().default(300), // Expected response length
 });
+
+// Map loading question answers to promptDepth values
+const LOADING_ANSWER_TO_PROMPT_DEPTH: Record<string, number> = {
+  'a': 100,
+  'b': 150,
+  'c': 200,
+  'd': 300
+};
 
 // No AIClient instance needed; use aiPrompt module directly
 
@@ -51,10 +59,26 @@ export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
       questionCount: storedQuestions.length
     });
 
-    // Pass stored questions to refinePrompt
+    // Store loading answer in cache if provided
+    if (validatedRequest.loadingAnswer) {
+      questionsCache.setLoadingAnswer(validatedRequest.promptID, validatedRequest.loadingAnswer);
+    }
+
+    // Get loading answer and map to promptDepth (source of truth in backend)
+    const loadingAnswer = questionsCache.getLoadingAnswer(validatedRequest.promptID);
+    const promptDepth = loadingAnswer ? LOADING_ANSWER_TO_PROMPT_DEPTH[loadingAnswer] : 150; // Default to 150
+    
+    logger.info('Mapped loading answer to promptDepth', {
+      promptID: validatedRequest.promptID,
+      loadingAnswer,
+      promptDepth
+    });
+
+    // Pass stored questions to refinePrompt with backend-determined promptDepth
     const result = await refinePrompt({
       ...validatedRequest,
-      questions: storedQuestions
+      questions: storedQuestions,
+      promptDepth // Use backend-mapped value, ignore any client-sent value
     });
     
     // Clean up cache after successful refinement

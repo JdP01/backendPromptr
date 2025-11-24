@@ -7,6 +7,7 @@ interface CachedQuestions {
   questions: any[];
   timestamp: number;
   userId?: string;
+  loadingAnswer?: string; // Answer to loading question (a, b, c, or d)
 }
 
 class QuestionsCache {
@@ -15,10 +16,10 @@ class QuestionsCache {
   private cleanupInterval: NodeJS.Timeout;
 
   constructor() {
-    // Run cleanup every 5 minutes
+    // Run cleanup every 60 minutes
     this.cleanupInterval = setInterval(() => {
       this.cleanup();
-    }, 5 * 60 * 1000);
+    }, 60 * 60 * 1000);
   }
 
   /**
@@ -50,6 +51,24 @@ class QuestionsCache {
     }
 
     return cached.questions;
+  }
+
+  /**
+   * Store loading question answer for a promptID
+   */
+  setLoadingAnswer(promptID: string, answer: string): void {
+    const cached = this.cache.get(promptID);
+    if (cached) {
+      cached.loadingAnswer = answer;
+    }
+  }
+
+  /**
+   * Get loading question answer for a promptID
+   */
+  getLoadingAnswer(promptID: string): string | null {
+    const cached = this.cache.get(promptID);
+    return cached?.loadingAnswer || null;
   }
 
   /**
