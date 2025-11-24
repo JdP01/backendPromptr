@@ -66,7 +66,7 @@ export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
 
     // Get loading answer and map to promptDepth (source of truth in backend)
     const loadingAnswer = questionsCache.getLoadingAnswer(validatedRequest.promptID);
-    const promptDepth = loadingAnswer ? LOADING_ANSWER_TO_PROMPT_DEPTH[loadingAnswer] : 150; // Default to 150
+    const promptDepth: number = loadingAnswer ? (LOADING_ANSWER_TO_PROMPT_DEPTH[loadingAnswer] ?? 100) : 100; // Default to 150
     
     logger.info('Mapped loading answer to promptDepth', {
       promptID: validatedRequest.promptID,
@@ -76,7 +76,10 @@ export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
 
     // Pass stored questions to refinePrompt with backend-determined promptDepth
     const result = await refinePrompt({
-      ...validatedRequest,
+      originalPrompt: validatedRequest.originalPrompt,
+      answers: validatedRequest.answers,
+      cognitiveLoad: validatedRequest.cognitiveLoad,
+      responseLength: validatedRequest.responseLength,
       questions: storedQuestions,
       promptDepth // Use backend-mapped value, ignore any client-sent value
     });
