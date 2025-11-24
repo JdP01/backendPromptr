@@ -8,7 +8,7 @@ export interface RefinePromptRequest {
   questions: MultipleChoiceQuestion[];
   answers: Record<number, string>; // value is 'a'|'b'|'c'|'d' or 'other: <text>'
   cognitiveLoad: number; // 0-10
-  promptDepth?: number; // 120-600 words for prompt length
+  promptDepth: number; // 100-300 words for prompt length (controlled by loading question answer)
   responseLength?: number; // 100-1500+ words for expected response length
 }
 
