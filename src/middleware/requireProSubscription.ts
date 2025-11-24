@@ -1,0 +1,42 @@
+import type { FastifyRequest, FastifyReply } from 'fastify';
+import { getUserProfile } from '../services/users/profileService.js';
+
+/**
+ * Middleware to ensure user has at least a 'pro' subscription tier
+ * Must be used after `verifyToken` middleware which attaches `request.userId`
+ */
+export async function requireProSubscription(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  try {
+    if (!request.userId) {
+      reply.status(401).send({ error: 'Unauthorized - No user ID found' });
+      return;
+    }
+
+    const profile = await getUserProfile(request.userId);
+
+    // If we couldn't fetch the profile, treat as unauthorized
+    if (!profile) {
+      reply.status(401).send({ error: 'Unauthorized - User profile not found' });
+      return;
+    }
+
+    const tier = profile.subscription_tier;
+
+    if (tier !== 'pro' && tier !== 'pro_plus') {
+      reply.status(402).send({
+        success: false,
+        error: 'Subscription required',
+        message: 'You must subscribe to Pro or Pro Plus to use this tool.'
+      });
+      return;
+    }
+
+    // User has required tier, continue
+  } catch (error) {
+    console.error('Error checking subscription tier:', error);
+    reply.status(500).send({ error: 'Internal server error' });
+  }
+}

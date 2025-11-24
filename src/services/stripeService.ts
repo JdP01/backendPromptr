@@ -124,7 +124,7 @@ export async function createPortalSession(params: CreatePortalSessionParams): Pr
 export async function getCustomerIdByUserId(userId: string): Promise<string | null> {
   try {
     const { data, error } = await supabaseAdmin
-      .from('profiles')
+      .from('user_profiles')
       .select('stripe_customer_id')
       .eq('user_id', userId)
       .single();
@@ -147,7 +147,7 @@ export async function getCustomerIdByUserId(userId: string): Promise<string | nu
 export async function updateUserStripeCustomerId(userId: string, customerId: string): Promise<void> {
   try {
     const { error } = await supabaseAdmin
-      .from('profiles')
+      .from('user_profiles')
       .update({ stripe_customer_id: customerId })
       .eq('user_id', userId);
 
@@ -164,52 +164,27 @@ export async function updateUserStripeCustomerId(userId: string, customerId: str
 }
 
 /**
- * Map Stripe status to DB status
- */
-function mapStripeStatusToDbStatus(status: string): string {
-  switch (status) {
-    case 'active':
-    case 'past_due':
-    case 'unpaid':
-      return 'active';
-    case 'trialing':
-      return 'trial';
-    case 'canceled':
-    case 'incomplete':
-    case 'incomplete_expired':
-    case 'paused':
-      return 'cancelled';
-    default:
-      return 'cancelled';
-  }
-}
-
-/**
  * Update user's subscription status in database
  */
 export async function updateUserSubscription(
   userId: string,
   subscriptionId: string,
   status: string,
-  priceId?: string,
-  currentPeriodEnd?: Date
+  priceId?: string
 ): Promise<void> {
   try {
-    const dbStatus = mapStripeStatusToDbStatus(status);
-    
     const updateData: any = {
-      subscription_status: dbStatus,
+      stripe_subscription_id: subscriptionId,
+      subscription_status: status,
+      updated_at: new Date().toISOString(),
     };
 
-    if (currentPeriodEnd) {
-      updateData.current_period_end = currentPeriodEnd.toISOString();
+    if (priceId) {
+      updateData.stripe_price_id = priceId;
     }
 
-    // We are not updating subscription_tier here as we don't have the mapping yet
-    // and user_subscriptions table doesn't have stripe_subscription_id or stripe_price_id
-
     const { error } = await supabaseAdmin
-      .from('user_subscriptions')
+      .from('user_profiles')
       .update(updateData)
       .eq('user_id', userId);
 
@@ -218,7 +193,7 @@ export async function updateUserSubscription(
       throw error;
     }
 
-    logger.info('Updated user subscription', { userId, subscriptionId, status: dbStatus });
+    logger.info('Updated user subscription', { userId, subscriptionId, status });
   } catch (error) {
     logger.error('Error in updateUserSubscription', { error, userId, subscriptionId });
     throw error;
@@ -286,12 +261,7 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session):
 
   // If subscription was created, update subscription info
   if (session.subscription) {
-    const subscriptionId = typeof session.subscription === 'string' 
-      ? session.subscription 
-      : session.subscription.id;
-      
-    // We rely on customer.subscription.created/updated for full details including current_period_end
-    // But we set active here just in case
+    const subscriptionId = session.subscription as string;
     await updateUserSubscription(userId, subscriptionId, 'active');
   }
 
@@ -302,11 +272,10 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
   const customerId = subscription.customer as string;
   const subscriptionId = subscription.id;
   const priceId = subscription.items.data[0]?.price.id;
-  const currentPeriodEnd = new Date((subscription as any).current_period_end * 1000);
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
-    .from('profiles')
+    .from('user_profiles')
     .select('user_id')
     .eq('stripe_customer_id', customerId)
     .single();
@@ -316,7 +285,7 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId, currentPeriodEnd);
+  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId);
   logger.info('Subscription created', { userId: data.user_id, subscriptionId, status: subscription.status });
 }
 
@@ -324,11 +293,10 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
   const customerId = subscription.customer as string;
   const subscriptionId = subscription.id;
   const priceId = subscription.items.data[0]?.price.id;
-  const currentPeriodEnd = new Date((subscription as any).current_period_end * 1000);
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
-    .from('profiles')
+    .from('user_profiles')
     .select('user_id')
     .eq('stripe_customer_id', customerId)
     .single();
@@ -338,18 +306,17 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId, currentPeriodEnd);
+  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId);
   logger.info('Subscription updated', { userId: data.user_id, subscriptionId, status: subscription.status });
 }
 
 async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Promise<void> {
   const customerId = subscription.customer as string;
   const subscriptionId = subscription.id;
-  const currentPeriodEnd = new Date((subscription as any).current_period_end * 1000);
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
-    .from('profiles')
+    .from('user_profiles')
     .select('user_id')
     .eq('stripe_customer_id', customerId)
     .single();
@@ -359,7 +326,7 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  await updateUserSubscription(data.user_id, subscriptionId, 'canceled', undefined, currentPeriodEnd);
+  await updateUserSubscription(data.user_id, subscriptionId, 'canceled');
   logger.info('Subscription deleted', { userId: data.user_id, subscriptionId });
 }
 

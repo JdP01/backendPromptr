@@ -10,6 +10,7 @@ import { config } from './config.js';
 import { logger } from './utils/logger.js';
 import rateLimitPlugin from './middleware/rateLimit.js';
 import { verifyToken } from './middleware/verifyToken.js';
+import { requireProSubscription } from './middleware/requireProSubscription.js';
 import { healthCheck } from './api/health.js';
 import { complete } from './api/tools/complete.js';
 import { refine } from './api/tools/refine.js';
@@ -131,9 +132,9 @@ async function start() {
       // Health
       app.get('/health', healthCheck);
 
-      // AI Tools - Protected with auth
-      app.post('/complete', { preHandler: verifyToken }, complete);
-      app.post('/refine', { preHandler: verifyToken }, refine);
+      // AI Tools - Protected with auth and subscription check
+      app.post('/complete', { preHandler: [verifyToken, requireProSubscription] }, complete);
+      app.post('/refine', { preHandler: [verifyToken, requireProSubscription] }, refine);
 
       // Sub-routers
       await app.register(adminRoutes, { prefix: '/admin' });
@@ -142,9 +143,9 @@ async function start() {
     }, { prefix: '/api' });
 
     // Legacy routes for backwards compatibility (tool extension expects root paths)
-    // Also protected with auth
-    fastify.post('/complete', { preHandler: verifyToken }, complete);
-    fastify.post('/refine', { preHandler: verifyToken }, refine);
+    // Also protected with auth and subscription check
+    fastify.post('/complete', { preHandler: [verifyToken, requireProSubscription] }, complete);
+    fastify.post('/refine', { preHandler: [verifyToken, requireProSubscription] }, refine);
 
     // Serve static frontend assets (including images like /images/frog_promptr.png) if build exists
     const staticRoot = path.resolve(__dirname, '../../siteFrontend/dist');
