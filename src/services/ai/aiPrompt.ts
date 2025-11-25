@@ -44,7 +44,7 @@ function buildQuestionsAndAnswers(req: RefinePromptRequest): string {
 
 function buildRefinementInstruction(req: RefinePromptRequest): string {
   const promptDepth = req.promptDepth || 300;
-  const responseLength = req.responseLength || 500;
+  const responseLength = req.responseLength ;
   const qa = buildQuestionsAndAnswers(req);
   
   return `You are an expert prompt engineer. Transform the user's original prompt into a clear, actionable directive using their answers.

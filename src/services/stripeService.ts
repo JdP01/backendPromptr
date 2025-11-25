@@ -124,7 +124,7 @@ export async function createPortalSession(params: CreatePortalSessionParams): Pr
 export async function getCustomerIdByUserId(userId: string): Promise<string | null> {
   try {
     const { data, error } = await supabaseAdmin
-      .from('user_profiles')
+      .from('profiles')
       .select('stripe_customer_id')
       .eq('user_id', userId)
       .single();
@@ -147,7 +147,7 @@ export async function getCustomerIdByUserId(userId: string): Promise<string | nu
 export async function updateUserStripeCustomerId(userId: string, customerId: string): Promise<void> {
   try {
     const { error } = await supabaseAdmin
-      .from('user_profiles')
+      .from('profiles')
       .update({ stripe_customer_id: customerId })
       .eq('user_id', userId);
 
@@ -170,30 +170,68 @@ export async function updateUserSubscription(
   userId: string,
   subscriptionId: string,
   status: string,
-  priceId?: string
+  priceId?: string,
+  currentPeriodEnd?: number
 ): Promise<void> {
   try {
+    // Map Stripe status to our subscription status
+    let subscriptionStatus: 'active' | 'cancelled' | 'trial' = 'trial';
+    if (status === 'active' || status === 'trialing') {
+      subscriptionStatus = 'active';
+    } else if (status === 'canceled' || status === 'cancelled' || status === 'unpaid' || status === 'past_due') {
+      subscriptionStatus = 'cancelled';
+    }
+
+    // Determine subscription tier based on price ID
+    let subscriptionTier: 'free_trial' | 'pro' | 'pro_plus' | null = null;
+    if (priceId) {
+      // Fetch price details to determine tier
+      const price = await stripe.prices.retrieve(priceId, { expand: ['product'] });
+      const productName = (price.product as Stripe.Product)?.name?.toLowerCase() || '';
+      
+      // Check for 'pro_plus' or 'plus' first (more specific)
+      if (productName.includes('pro_plus') || productName.includes('plus')) {
+        subscriptionTier = 'pro_plus';
+      } else if (productName.includes('pro')) {
+        subscriptionTier = 'pro';
+      } else {
+        subscriptionTier = 'free_trial';
+      }
+    }
+
     const updateData: any = {
       stripe_subscription_id: subscriptionId,
-      subscription_status: status,
-      updated_at: new Date().toISOString(),
+      subscription_status: subscriptionStatus,
     };
 
     if (priceId) {
       updateData.stripe_price_id = priceId;
     }
 
+    if (subscriptionTier) {
+      updateData.subscription_tier = subscriptionTier;
+    }
+
+    if (currentPeriodEnd) {
+      updateData.current_period_end = new Date(currentPeriodEnd * 1000).toISOString();
+    }
+
+    // Update or insert into user_subscriptions
     const { error } = await supabaseAdmin
-      .from('user_profiles')
-      .update(updateData)
-      .eq('user_id', userId);
+      .from('user_subscriptions')
+      .upsert({
+        user_id: userId,
+        ...updateData,
+      }, {
+        onConflict: 'user_id',
+      });
 
     if (error) {
       logger.error('Error updating subscription', { error, userId, subscriptionId });
       throw error;
     }
 
-    logger.info('Updated user subscription', { userId, subscriptionId, status });
+    logger.info('Updated user subscription', { userId, subscriptionId, status: subscriptionStatus, tier: subscriptionTier });
   } catch (error) {
     logger.error('Error in updateUserSubscription', { error, userId, subscriptionId });
     throw error;
@@ -259,10 +297,14 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session):
     await updateUserStripeCustomerId(userId, customerId);
   }
 
-  // If subscription was created, update subscription info
+  // If subscription was created, fetch full subscription details and update
   if (session.subscription) {
     const subscriptionId = session.subscription as string;
-    await updateUserSubscription(userId, subscriptionId, 'active');
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+    const priceId = subscription.items.data[0]?.price.id;
+    const currentPeriodEnd = (subscription as any).current_period_end;
+    
+    await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd);
   }
 
   logger.info('Checkout session completed', { userId, customerId, sessionId: session.id });
@@ -272,10 +314,11 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
   const customerId = subscription.customer as string;
   const subscriptionId = subscription.id;
   const priceId = subscription.items.data[0]?.price.id;
+  const currentPeriodEnd = (subscription as any).current_period_end;
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
-    .from('user_profiles')
+    .from('profiles')
     .select('user_id')
     .eq('stripe_customer_id', customerId)
     .single();
@@ -285,7 +328,7 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId);
+  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId, currentPeriodEnd);
   logger.info('Subscription created', { userId: data.user_id, subscriptionId, status: subscription.status });
 }
 
@@ -293,10 +336,11 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
   const customerId = subscription.customer as string;
   const subscriptionId = subscription.id;
   const priceId = subscription.items.data[0]?.price.id;
+  const currentPeriodEnd = (subscription as any).current_period_end;
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
-    .from('user_profiles')
+    .from('profiles')
     .select('user_id')
     .eq('stripe_customer_id', customerId)
     .single();
@@ -306,7 +350,7 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId);
+  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId, currentPeriodEnd);
   logger.info('Subscription updated', { userId: data.user_id, subscriptionId, status: subscription.status });
 }
 
@@ -316,7 +360,7 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
-    .from('user_profiles')
+    .from('profiles')
     .select('user_id')
     .eq('stripe_customer_id', customerId)
     .single();
