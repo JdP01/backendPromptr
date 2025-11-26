@@ -148,7 +148,7 @@ export function formatSubscriptionTier(tier: string): string {
   const tierMap: Record<string, string> = {
     'free_trial': 'Free Trial',
     'pro': 'Pro',
-    'pro_plus': 'Pro Plus'
+    'pro_plus': 'Pro+'
   };
   return tierMap[tier] || tier;
 }

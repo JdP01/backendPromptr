@@ -1,6 +1,12 @@
 import { config } from '../../config.js';
 import { logger } from '../../utils/logger.js';
 import OpenAI from 'openai';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import path from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 interface CompletionRequest {
   prompt: string;
@@ -53,7 +59,7 @@ class AIClient {
     logger.info(`Processing completion request with provider: ${this.provider}`);
     
     // Hardcoded prompt instruction
-    const instruction = 'You are an expert prompt engineer. Analyze the following user prompt carefully. Consider its complexity, clarity, and the depth of response it would require. Based on your analysis, generate 2-8 multiple choice questions that will help refine and improve the prompt. The number of questions should scale with the prompt\'s complexity - simpler prompts should get 2-4 questions, while complex prompts should get 6-8 questions. Each question should focus on clarifying ambiguity, adding specificity, or exploring different angles of the topic.';
+    const instruction = 'You are an expert prompt engineer. Analyze the following user prompt carefully. Consider its complexity, clarity, and the depth of response it would require. Based on your analysis, generate 2-8 multiple choice questions that will help refine and improve the prompt. The number of questions should scale with the prompt\'s complexity - simpler prompts should get 2-4 questions, while complex prompts should get 6-8 questions. Each question should focus on clarifying ambiguity, adding specificity, or exploring different angles of the topic. Do not ask about the expected length of the users final output such as essay or paper length just questions regarding the topic.';
     
     const combinedPrompt = `${instruction}
 
@@ -141,6 +147,26 @@ When generating questions, consider the complexity of the user's prompt. More co
     if (text) {
       try {
         structuredData = JSON.parse(text) as StructuredAnalysisResponse;
+
+        // Load and append topic questions from topicQuestions.json
+        try {
+          const topicQuestionsPath = path.join(__dirname, 'topicQuestions.json');
+          const topicQuestionsRaw = readFileSync(topicQuestionsPath, 'utf-8');
+          const topicQuestion = JSON.parse(topicQuestionsRaw) as MultipleChoiceQuestion;
+          
+          // Append the topic question to the start of the questions array
+          if (structuredData.questions) {
+            structuredData.questions.unshift(topicQuestion);
+            logger.info('Appended topic question to structured data', {
+              topicQuestion: topicQuestion.question,
+              totalQuestions: structuredData.questions.length
+            });
+          }
+        } catch (fileError) {
+          logger.error('Failed to load or append topic questions', {
+            error: fileError instanceof Error ? fileError.message : String(fileError)
+          });
+        }
 
         const cachedTokens = response.usage?.input_tokens_details?.cached_tokens ?? 0;
         const totalPromptTokens = response.usage?.input_tokens ?? 0;
