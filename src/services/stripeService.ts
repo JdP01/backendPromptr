@@ -182,10 +182,14 @@ export async function updateUserSubscription(
       subscriptionStatus = 'cancelled';
     }
 
-    // Determine subscription tier based on price ID
+    // Determine subscription tier based on price ID and status
     let subscriptionTier: 'free_trial' | 'pro' | 'pro_plus' | null = null;
-    if (priceId) {
-      // Fetch price details to determine tier
+    
+    // If subscription is cancelled, reset to free_trial
+    if (subscriptionStatus === 'cancelled') {
+      subscriptionTier = 'free_trial';
+    } else if (priceId) {
+      // Fetch price details to determine tier for active subscriptions
       const price = await stripe.prices.retrieve(priceId, { expand: ['product'] });
       const productName = (price.product as Stripe.Product)?.name?.toLowerCase() || '';
       
@@ -208,6 +212,7 @@ export async function updateUserSubscription(
       updateData.stripe_price_id = priceId;
     }
 
+    // Always update tier (especially important for cancellations)
     if (subscriptionTier) {
       updateData.subscription_tier = subscriptionTier;
     }
@@ -357,6 +362,7 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
 async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Promise<void> {
   const customerId = subscription.customer as string;
   const subscriptionId = subscription.id;
+  const priceId = subscription.items.data[0]?.price.id;
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
@@ -370,8 +376,9 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  await updateUserSubscription(data.user_id, subscriptionId, 'canceled');
-  logger.info('Subscription deleted', { userId: data.user_id, subscriptionId });
+  // Pass priceId so tier gets updated to free_trial
+  await updateUserSubscription(data.user_id, subscriptionId, 'canceled', priceId);
+  logger.info('Subscription deleted/canceled', { userId: data.user_id, subscriptionId, newTier: 'free_trial' });
 }
 
 export { stripe };
