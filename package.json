@@ -6,7 +6,7 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "tsc && cp src/services/ai/topicQuestions.json dist/services/ai/",
     "start": "node dist/server.js",
     "test": "jest",
     "link-stripe-customers": "tsx src/scripts/linkExistingStripeCustomers.ts"
