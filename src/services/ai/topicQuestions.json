@@ -1,7 +1,26 @@
-{
-  "question": "How long should your paper be?",
-  "a": "Short and sweet (500-750 words)",
-  "b": "Standard length (1,000-1,500 words)",
-  "c": "Comprehensive (2,000-3,000 words)",
-  "d": "Extended research paper (4,000+ words)"
-}
+[
+  {
+    "category": "writing",
+    "question": "How long should your paper be?",
+    "a": "Short and sweet (500-750 words)",
+    "b": "Standard length (1,000-1,500 words)",
+    "c": "Comprehensive (2,000-3,000 words)",
+    "d": "Extended research paper (4,000+ words)"
+  },
+  {
+    "category": "writing",
+    "question": "what formatting are you planning to use?",
+    "a": "MLA",
+    "b": "APA",
+    "c": "Chicago",
+    "d": "IEEE"
+  },
+  {
+    "category": "coding",
+    "question": "What language should this be in?",
+    "a": "C++",
+    "b": "Python",
+    "c": "JavaScript",
+    "d": "Java"
+  }
+]

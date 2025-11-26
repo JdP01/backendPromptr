@@ -15,6 +15,7 @@ interface CompletionRequest {
 }
 
 interface MultipleChoiceQuestion {
+  category?: string;
   question: string;
   a: string;
   b: string;
@@ -23,6 +24,7 @@ interface MultipleChoiceQuestion {
 }
 
 interface StructuredAnalysisResponse {
+  category: 'writing' | 'coding' | 'analytics' | 'creative' | 'research' | 'general';
   complexityScore: number;
   qualityScore: number;
   cognitiveLoad: number;
@@ -59,7 +61,7 @@ class AIClient {
     logger.info(`Processing completion request with provider: ${this.provider}`);
     
     // Hardcoded prompt instruction
-    const instruction = 'You are an expert prompt engineer. Analyze the following user prompt carefully. Consider its complexity, clarity, and the depth of response it would require. Based on your analysis, generate 2-8 multiple choice questions that will help refine and improve the prompt. The number of questions should scale with the prompt\'s complexity - simpler prompts should get 2-4 questions, while complex prompts should get 6-8 questions. Each question should focus on clarifying ambiguity, adding specificity, or exploring different angles of the topic. Do not ask about the expected length of the users final output such as essay or paper length just questions regarding the topic.';
+    const instruction = 'You are an expert prompt engineer. Analyze the following user prompt carefully. First, categorize the prompt into one of these categories: writing, coding, analytics, creative, research, or general. Then consider its complexity, clarity, and the depth of response it would require. Based on your analysis, generate 2-8 multiple choice questions that will help refine and improve the prompt. The number of questions should scale with the prompt\'s complexity - simpler prompts should get 2-4 questions, while complex prompts should get 6-8 questions. Each question should focus on clarifying ambiguity, adding specificity, or exploring different angles of the topic. Do not ask about the expected format such as MLA,APA, IEEE, or others and do not ask about length of the users final output such as essay or paper length just questions regarding the topic.';
     
     const combinedPrompt = `${instruction}
 
@@ -97,6 +99,11 @@ When generating questions, consider the complexity of the user's prompt. More co
       schema: {
         type: 'object',
         properties: {
+          category: {
+            type: 'string',
+            enum: ['writing', 'coding', 'analytics', 'creative', 'research', 'general'],
+            description: 'The primary category of the prompt: writing (essays, papers, content), coding (programming, development), analytics (data analysis, statistics), creative (art, design, brainstorming), research (academic, investigation), or general (everything else)'
+          },
           complexityScore: {
             type: 'number',
             description: 'Score from 0 to 10 reflecting the complexity of the prompt topic number of possible variables. More complexity and/or higher possible variables raises this score'
@@ -125,7 +132,7 @@ When generating questions, consider the complexity of the user's prompt. More co
             }
           }
         },
-        required: ['complexityScore', 'qualityScore', 'cognitiveLoad', 'questions'],
+        required: ['category', 'complexityScore', 'qualityScore', 'cognitiveLoad', 'questions'],
         additionalProperties: false
       }
     };
@@ -152,14 +159,25 @@ When generating questions, consider the complexity of the user's prompt. More co
         try {
           const topicQuestionsPath = path.join(__dirname, 'topicQuestions.json');
           const topicQuestionsRaw = readFileSync(topicQuestionsPath, 'utf-8');
-          const topicQuestion = JSON.parse(topicQuestionsRaw) as MultipleChoiceQuestion;
+          const allTopicQuestions = JSON.parse(topicQuestionsRaw) as MultipleChoiceQuestion[];
           
-          // Append the topic question to the start of the questions array
-          if (structuredData.questions) {
-            structuredData.questions.unshift(topicQuestion);
-            logger.info('Appended topic question to structured data', {
-              topicQuestion: topicQuestion.question,
+          // Filter topic questions to only include those matching the detected category
+          const matchingTopicQuestions = allTopicQuestions.filter(
+            q => q.category === structuredData?.category
+          );
+          
+          // Prepend matching topic questions to the start of the questions array
+          if (structuredData.questions && Array.isArray(matchingTopicQuestions) && matchingTopicQuestions.length > 0) {
+            structuredData.questions.unshift(...matchingTopicQuestions);
+            logger.info('Appended category-matched topic questions to structured data', {
+              detectedCategory: structuredData.category,
+              topicQuestionsCount: matchingTopicQuestions.length,
               totalQuestions: structuredData.questions.length
+            });
+          } else {
+            logger.info('No matching topic questions found for category', {
+              detectedCategory: structuredData.category,
+              availableCategories: [...new Set(allTopicQuestions.map(q => q.category))]
             });
           }
         } catch (fileError) {
@@ -175,6 +193,7 @@ When generating questions, consider the complexity of the user's prompt. More co
           : '0.00';
 
         logger.info('Successfully parsed structured response', {
+          category: structuredData.category,
           complexityScore: structuredData.complexityScore,
           qualityScore: structuredData.qualityScore,
           cognitiveLoad: structuredData.cognitiveLoad,
