@@ -74,14 +74,7 @@ When generating questions, consider the complexity of the user's prompt. More co
       prompt: combinedPrompt
     };
 
-    switch (this.provider) {
-      case 'openai':
-        return this.openaiComplete(enhancedRequest);
-      case 'anthropic':
-        return this.anthropicComplete(enhancedRequest);
-      default:
-        throw new Error(`Unsupported AI provider: ${this.provider}`);
-    }
+    return this.openaiComplete(enhancedRequest);
   }
 
   private async openaiComplete(request: CompletionRequest): Promise<CompletionResponse> {
@@ -226,18 +219,6 @@ When generating questions, consider the complexity of the user's prompt. More co
       : undefined;
 
     return { text, structuredData, usage: usageData };
-  }
-
-  private async anthropicComplete(request: CompletionRequest): Promise<CompletionResponse> {
-    // Placeholder: echo for now
-    return {
-      text: `Anthropic response to: ${request.prompt}`,
-      usage: {
-        promptTokens: request.prompt.length,
-        completionTokens: 20,
-        totalTokens: request.prompt.length + 20,
-      },
-    };
   }
 }
 

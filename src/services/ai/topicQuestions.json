@@ -14,13 +14,5 @@
     "b": "APA",
     "c": "Chicago",
     "d": "IEEE"
-  },
-  {
-    "category": "coding",
-    "question": "What language should this be in?",
-    "a": "C++",
-    "b": "Python",
-    "c": "JavaScript",
-    "d": "Java"
   }
 ]
