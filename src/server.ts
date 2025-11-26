@@ -17,6 +17,7 @@ import { refine } from './api/tools/refine.js';
 import { adminRoutes } from './api/admin/admin.js';
 import { userRoutes } from './api/users/users.js';
 import { stripeRoutes } from './api/stripe.js';
+import { getPublicStats } from './api/stats.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,6 +132,9 @@ async function start() {
     await fastify.register(async (app) => {
       // Health
       app.get('/health', healthCheck);
+
+      // Public stats (no auth required)
+      app.get('/stats', getPublicStats);
 
       // AI Tools - Protected with auth and subscription check
       app.post('/complete', { preHandler: [verifyToken, requireProSubscription] }, complete);
