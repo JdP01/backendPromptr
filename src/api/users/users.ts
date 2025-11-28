@@ -164,26 +164,38 @@ export async function userRoutes(fastify: FastifyInstance) {
           try {
             const { stripe } = await import('../../services/stripeService.js');
             
-            // List all active subscriptions for this customer
+            // List ALL subscriptions for this customer (not just active ones)
+            // This includes: active, trialing, past_due, unpaid, etc.
             const subscriptions = await stripe.subscriptions.list({
               customer: profile.stripe_customer_id,
-              status: 'active'
+              // Don't filter by status - get all subscriptions
             });
 
-            logger.info('Active subscriptions found', { 
+            logger.info('Subscriptions found', { 
               userId,
               customerId: profile.stripe_customer_id,
-              count: subscriptions.data.length 
+              count: subscriptions.data.length,
+              statuses: subscriptions.data.map(s => s.status)
             });
 
-            // Cancel all active subscriptions immediately
+            // Cancel all subscriptions (active, trialing, etc.)
             for (const subscription of subscriptions.data) {
-              await stripe.subscriptions.cancel(subscription.id);
-              logger.info('Cancelled subscription for deleted user', {
-                userId,
-                subscriptionId: subscription.id,
-                customerId: profile.stripe_customer_id
-              });
+              // Only cancel if not already canceled
+              if (subscription.status !== 'canceled' && subscription.status !== 'incomplete_expired') {
+                await stripe.subscriptions.cancel(subscription.id);
+                logger.info('Cancelled subscription for deleted user', {
+                  userId,
+                  subscriptionId: subscription.id,
+                  status: subscription.status,
+                  customerId: profile.stripe_customer_id
+                });
+              } else {
+                logger.info('Skipping already cancelled subscription', {
+                  userId,
+                  subscriptionId: subscription.id,
+                  status: subscription.status
+                });
+              }
             }
           } catch (stripeError) {
             logger.error('Error cancelling Stripe subscription during account deletion', {
