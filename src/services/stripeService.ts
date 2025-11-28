@@ -8,91 +8,9 @@ const stripe = new Stripe(config.stripeSecretKey, {
   apiVersion: '2025-10-29.clover',
 });
 
-export interface CreateCheckoutSessionParams {
-  priceId?: string;
-  lookupKey?: string;
-  customerId?: string;
-  customerEmail?: string;
-  userId: string;
-  successUrl: string;
-  cancelUrl: string;
-}
-
 export interface CreatePortalSessionParams {
   customerId: string;
   returnUrl: string;
-}
-
-/**
- * Create a Stripe Checkout Session for subscription
- */
-export async function createCheckoutSession(params: CreateCheckoutSessionParams): Promise<Stripe.Checkout.Session> {
-  try {
-    const {
-      priceId,
-      lookupKey,
-      customerId,
-      customerEmail,
-      userId,
-      successUrl,
-      cancelUrl,
-    } = params;
-
-    // Determine price to use
-    let priceToUse = priceId;
-    
-    // If no priceId but lookupKey provided, fetch the price
-    if (!priceToUse && lookupKey) {
-      const prices = await stripe.prices.list({
-        lookup_keys: [lookupKey],
-        expand: ['data.product'],
-      });
-      if (prices.data.length > 0 && prices.data[0]) {
-        priceToUse = prices.data[0].id;
-      } else {
-        throw new Error(`No price found for lookup key: ${lookupKey}`);
-      }
-    }
-
-    if (!priceToUse) {
-      throw new Error('Either priceId or lookupKey must be provided');
-    }
-
-    const sessionParams: Stripe.Checkout.SessionCreateParams = {
-      billing_address_collection: 'auto',
-      line_items: [
-        {
-          price: priceToUse,
-          quantity: 1,
-        },
-      ],
-      mode: 'subscription',
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-      metadata: {
-        userId: userId,
-      },
-    };
-
-    // Add customer or customer email
-    if (customerId) {
-      sessionParams.customer = customerId;
-    } else if (customerEmail) {
-      sessionParams.customer_email = customerEmail;
-    }
-
-    const session = await stripe.checkout.sessions.create(sessionParams);
-    
-    logger.info('Stripe checkout session created', {
-      sessionId: session.id,
-      userId: userId,
-    });
-
-    return session;
-  } catch (error) {
-    logger.error('Error creating checkout session', { error });
-    throw error;
-  }
 }
 
 /**
@@ -294,11 +212,21 @@ export async function handleWebhookEvent(event: Stripe.Event): Promise<void> {
 }
 
 async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session): Promise<void> {
-  const userId = session.metadata?.userId;
+  // Check both metadata.userId and client_reference_id (pricing table uses client_reference_id)
+  const userId = session.metadata?.userId || session.client_reference_id;
   const customerId = session.customer as string;
 
+  // Debug: Log the entire session to see what data we're getting
+  logger.info('Checkout session data', { 
+    sessionId: session.id,
+    metadata: session.metadata,
+    clientReferenceId: session.client_reference_id,
+    customerEmail: session.customer_email,
+    customer: customerId
+  });
+
   if (!userId) {
-    logger.warn('No userId in checkout session metadata', { sessionId: session.id });
+    logger.warn('No userId in checkout session metadata or client_reference_id', { sessionId: session.id });
     return;
   }
 

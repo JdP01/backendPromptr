@@ -3,7 +3,6 @@ import Stripe from 'stripe';
 import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 import {
-  createCheckoutSession,
   createPortalSession,
   getCustomerIdByUserId,
   handleWebhookEvent,
@@ -11,81 +10,8 @@ import {
 } from '../services/stripeService.js';
 import { verifyToken } from '../middleware/verifyToken.js';
 
-interface CreateCheckoutSessionBody {
-  priceId?: string | undefined;
-  lookupKey?: string | undefined;
-}
-
 interface CreatePortalSessionBody {
   returnUrl?: string | undefined;
-}
-
-/**
- * Create a Stripe Checkout Session
- * POST /api/stripe/create-checkout-session
- */
-async function createCheckoutSessionHandler(
-  request: FastifyRequest<{ Body: CreateCheckoutSessionBody }>,
-  reply: FastifyReply
-) {
-  try {
-    const { priceId, lookupKey } = request.body;
-    const userId = (request as any).user?.id;
-
-    if (!userId) {
-      return reply.status(401).send({ success: false, error: 'Unauthorized' });
-    }
-
-    if (!priceId && !lookupKey) {
-      return reply.status(400).send({
-        success: false,
-        error: 'Either priceId or lookupKey is required',
-      });
-    }
-
-    // Get user's email from request
-    const userEmail = (request as any).user?.email;
-
-    // Check if user already has a Stripe customer ID
-    const existingCustomerId = await getCustomerIdByUserId(userId);
-
-    // Construct URLs
-    const frontendUrl = config.frontendUrl;
-    const successUrl = `${frontendUrl}/pages/checkout/success.html?session_id={CHECKOUT_SESSION_ID}`;
-    const cancelUrl = `${frontendUrl}/pages/checkout/cancel.html`;
-
-    const sessionParams: any = {
-      userId,
-      successUrl,
-      cancelUrl,
-    };
-
-    if (priceId) {
-      sessionParams.priceId = priceId;
-    }
-    if (lookupKey) {
-      sessionParams.lookupKey = lookupKey;
-    }
-    if (existingCustomerId) {
-      sessionParams.customerId = existingCustomerId;
-    } else if (userEmail) {
-      sessionParams.customerEmail = userEmail;
-    }
-
-    const session = await createCheckoutSession(sessionParams);
-
-    return reply.send({
-      success: true,
-      sessionId: session.id,
-      url: session.url,
-    });
-  } catch (error: any) {
-    logger.error('Error in createCheckoutSessionHandler', { error });
-    return reply.status(500).send({
-      success: false,
-      error: error.message || 'Failed to create checkout session',
-    });
-  }
 }
 
 /**
@@ -197,12 +123,6 @@ async function webhookHandler(
  */
 export async function stripeRoutes(fastify: FastifyInstance) {
   // Protected routes (require authentication)
-  fastify.post<{ Body: CreateCheckoutSessionBody }>(
-    '/create-checkout-session',
-    { preHandler: verifyToken },
-    createCheckoutSessionHandler
-  );
-
   fastify.post<{ Body: CreatePortalSessionBody }>(
     '/create-portal-session',
     { preHandler: verifyToken },
