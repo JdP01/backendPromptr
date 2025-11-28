@@ -275,7 +275,7 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
       
       if (sessions.data.length > 0) {
         const session = sessions.data[0];
-        const userId = session.metadata?.userId || session.client_reference_id;
+        const userId = session?.metadata?.userId || session?.client_reference_id;
         
         if (userId) {
           logger.info('Found userId from checkout session', { userId, customerId });
@@ -325,7 +325,7 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
       
       if (sessions.data.length > 0) {
         const session = sessions.data[0];
-        const userId = session.metadata?.userId || session.client_reference_id;
+        const userId = session?.metadata?.userId || session?.client_reference_id;
         
         if (userId) {
           logger.info('Found userId from checkout session', { userId, customerId });
