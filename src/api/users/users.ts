@@ -131,12 +131,21 @@ export async function userRoutes(fastify: FastifyInstance) {
         const { supabaseAdmin } = await import('../../services/supabase/supabaseAdmin.js');
         const { logger } = await import('../../utils/logger.js');
 
+        logger.info('Starting account deletion process', { userId });
+
         // Get user's Stripe customer ID
         const { data: profile, error: profileError } = await supabaseAdmin
           .from('profiles')
           .select('stripe_customer_id')
           .eq('user_id', userId)
           .single();
+
+        logger.info('Profile fetch result', { 
+          userId, 
+          hasProfile: !!profile,
+          stripeCustomerId: profile?.stripe_customer_id,
+          profileError: profileError?.message 
+        });
 
         if (profileError && profileError.code !== 'PGRST116') {
           logger.error('Error fetching user profile for deletion', {
@@ -147,6 +156,11 @@ export async function userRoutes(fastify: FastifyInstance) {
 
         // Cancel all active Stripe subscriptions if user has a customer ID
         if (profile?.stripe_customer_id) {
+          logger.info('Found Stripe customer ID, checking for subscriptions', { 
+            userId,
+            customerId: profile.stripe_customer_id 
+          });
+
           try {
             const { stripe } = await import('../../services/stripeService.js');
             
@@ -154,6 +168,12 @@ export async function userRoutes(fastify: FastifyInstance) {
             const subscriptions = await stripe.subscriptions.list({
               customer: profile.stripe_customer_id,
               status: 'active'
+            });
+
+            logger.info('Active subscriptions found', { 
+              userId,
+              customerId: profile.stripe_customer_id,
+              count: subscriptions.data.length 
             });
 
             // Cancel all active subscriptions immediately
@@ -173,6 +193,8 @@ export async function userRoutes(fastify: FastifyInstance) {
             });
             // Continue with deletion even if Stripe cancellation fails
           }
+        } else {
+          logger.info('No Stripe customer ID found, skipping subscription cancellation', { userId });
         }
 
         // Delete user from Supabase Auth (cascade will handle related data)
