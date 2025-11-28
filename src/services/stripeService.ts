@@ -264,6 +264,33 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
     .single();
 
   if (error || !data) {
+    // Fallback: Try to get userId from the latest checkout session for this customer
+    logger.info('Customer not linked yet, checking checkout sessions', { customerId });
+    
+    try {
+      const sessions = await stripe.checkout.sessions.list({
+        customer: customerId,
+        limit: 1,
+      });
+      
+      if (sessions.data.length > 0) {
+        const session = sessions.data[0];
+        const userId = session.metadata?.userId || session.client_reference_id;
+        
+        if (userId) {
+          logger.info('Found userId from checkout session', { userId, customerId });
+          // Link the customer ID to the user
+          await updateUserStripeCustomerId(userId, customerId);
+          // Now update the subscription
+          await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd);
+          logger.info('Subscription created', { userId, subscriptionId, status: subscription.status, cancelAtPeriodEnd });
+          return;
+        }
+      }
+    } catch (fallbackError) {
+      logger.error('Error in fallback checkout session lookup', { fallbackError, customerId });
+    }
+    
     logger.warn('No user found for customer', { customerId });
     return;
   }
@@ -287,6 +314,33 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
     .single();
 
   if (error || !data) {
+    // Fallback: Try to get userId from the latest checkout session for this customer
+    logger.info('Customer not linked yet, checking checkout sessions', { customerId });
+    
+    try {
+      const sessions = await stripe.checkout.sessions.list({
+        customer: customerId,
+        limit: 1,
+      });
+      
+      if (sessions.data.length > 0) {
+        const session = sessions.data[0];
+        const userId = session.metadata?.userId || session.client_reference_id;
+        
+        if (userId) {
+          logger.info('Found userId from checkout session', { userId, customerId });
+          // Link the customer ID to the user
+          await updateUserStripeCustomerId(userId, customerId);
+          // Now update the subscription
+          await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd);
+          logger.info('Subscription updated', { userId, subscriptionId, status: subscription.status, cancelAtPeriodEnd });
+          return;
+        }
+      }
+    } catch (fallbackError) {
+      logger.error('Error in fallback checkout session lookup', { fallbackError, customerId });
+    }
+    
     logger.warn('No user found for customer', { customerId });
     return;
   }
