@@ -118,6 +118,7 @@ export async function userRoutes(fastify: FastifyInstance) {
   /**
    * DELETE /delete
    * Deletes the authenticated user's account and all associated data
+   * Also cancels any active Stripe subscriptions
    */
   fastify.delete(
     '/delete',
@@ -127,16 +128,63 @@ export async function userRoutes(fastify: FastifyInstance) {
     async (request, reply) => {
       try {
         const userId = request.userId!;
+        const { supabaseAdmin } = await import('../../services/supabase/supabaseAdmin.js');
+        const { logger } = await import('../../utils/logger.js');
+
+        // Get user's Stripe customer ID
+        const { data: profile, error: profileError } = await supabaseAdmin
+          .from('profiles')
+          .select('stripe_customer_id')
+          .eq('user_id', userId)
+          .single();
+
+        if (profileError && profileError.code !== 'PGRST116') {
+          logger.error('Error fetching user profile for deletion', {
+            userId,
+            error: profileError
+          });
+        }
+
+        // Cancel all active Stripe subscriptions if user has a customer ID
+        if (profile?.stripe_customer_id) {
+          try {
+            const { stripe } = await import('../../services/stripeService.js');
+            
+            // List all active subscriptions for this customer
+            const subscriptions = await stripe.subscriptions.list({
+              customer: profile.stripe_customer_id,
+              status: 'active'
+            });
+
+            // Cancel all active subscriptions immediately
+            for (const subscription of subscriptions.data) {
+              await stripe.subscriptions.cancel(subscription.id);
+              logger.info('Cancelled subscription for deleted user', {
+                userId,
+                subscriptionId: subscription.id,
+                customerId: profile.stripe_customer_id
+              });
+            }
+          } catch (stripeError) {
+            logger.error('Error cancelling Stripe subscription during account deletion', {
+              userId,
+              customerId: profile.stripe_customer_id,
+              error: stripeError instanceof Error ? stripeError.message : String(stripeError)
+            });
+            // Continue with deletion even if Stripe cancellation fails
+          }
+        }
 
         // Delete user from Supabase Auth (cascade will handle related data)
-        const { supabaseAdmin } = await import('../../services/supabase/supabaseAdmin.js');
         const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
 
         if (error) {
-          console.error('Error deleting user:', error);
+          logger.error('Error deleting user from auth', { userId, error });
           reply.status(500).send({ error: 'Failed to delete account' });
           return;
         }
+
+        logger.info('User account deleted successfully', { userId });
 
         reply.send({
           success: true,
