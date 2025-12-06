@@ -90,14 +90,27 @@ export async function updateUserSubscription(
   status: string,
   priceId?: string,
   currentPeriodEnd?: number,
-  cancelAtPeriodEnd?: boolean
+  cancelAtPeriodEnd?: boolean,
+  cancelAt?: number | null
 ): Promise<void> {
   try {
     // Map Stripe status to our subscription status
     let subscriptionStatus: 'active' | 'cancelled' | 'trial' | 'ending' = 'trial';
     
-    // If cancel_at_period_end is true and subscription is still active, set to 'ending'
-    if (cancelAtPeriodEnd && (status === 'active' || status === 'trialing')) {
+    // Check if subscription is scheduled for cancellation (either cancel_at_period_end or cancel_at is set)
+    const isScheduledForCancellation = cancelAtPeriodEnd || (cancelAt !== null && cancelAt !== undefined);
+    
+    logger.info('Processing subscription update', {
+      userId,
+      subscriptionId,
+      status,
+      cancelAtPeriodEnd,
+      cancelAt,
+      isScheduledForCancellation
+    });
+    
+    // If subscription is scheduled for cancellation and still active, set to 'ending'
+    if (isScheduledForCancellation && (status === 'active' || status === 'trialing')) {
       subscriptionStatus = 'ending';
     } else if (status === 'active' || status === 'trialing') {
       subscriptionStatus = 'active';
@@ -247,8 +260,9 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session):
     const priceId = subscription.items.data[0]?.price.id;
     const currentPeriodEnd = (subscription as any).current_period_end;
     const cancelAtPeriodEnd = (subscription as any).cancel_at_period_end;
+    const cancelAt = (subscription as any).cancel_at;
     
-    await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd);
+    await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancelAt);
   }
 
   logger.info('Checkout session completed', { userId, customerId, sessionId: session.id });
@@ -260,6 +274,7 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
   const priceId = subscription.items.data[0]?.price.id;
   const currentPeriodEnd = (subscription as any).current_period_end;
   const cancelAtPeriodEnd = (subscription as any).cancel_at_period_end;
+  const cancelAt = (subscription as any).cancel_at;
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
@@ -287,8 +302,8 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
           // Link the customer ID to the user
           await updateUserStripeCustomerId(userId, customerId);
           // Now update the subscription
-          await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd);
-          logger.info('Subscription created', { userId, subscriptionId, status: subscription.status, cancelAtPeriodEnd });
+          await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancelAt);
+          logger.info('Subscription created', { userId, subscriptionId, status: subscription.status, cancelAtPeriodEnd, cancelAt });
           return;
         }
       }
@@ -300,8 +315,8 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd);
-  logger.info('Subscription created', { userId: data.user_id, subscriptionId, status: subscription.status, cancelAtPeriodEnd });
+  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancelAt);
+  logger.info('Subscription created', { userId: data.user_id, subscriptionId, status: subscription.status, cancelAtPeriodEnd, cancelAt });
 }
 
 async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Promise<void> {
@@ -310,6 +325,7 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
   const priceId = subscription.items.data[0]?.price.id;
   const currentPeriodEnd = (subscription as any).current_period_end;
   const cancelAtPeriodEnd = (subscription as any).cancel_at_period_end;
+  const cancelAt = (subscription as any).cancel_at;
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
@@ -337,8 +353,8 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
           // Link the customer ID to the user
           await updateUserStripeCustomerId(userId, customerId);
           // Now update the subscription
-          await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd);
-          logger.info('Subscription updated', { userId, subscriptionId, status: subscription.status, cancelAtPeriodEnd });
+          await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancelAt);
+          logger.info('Subscription updated', { userId, subscriptionId, status: subscription.status, cancelAtPeriodEnd, cancelAt });
           return;
         }
       }
@@ -350,8 +366,8 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd);
-  logger.info('Subscription updated', { userId: data.user_id, subscriptionId, status: subscription.status, cancelAtPeriodEnd });
+  await updateUserSubscription(data.user_id, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancelAt);
+  logger.info('Subscription updated', { userId: data.user_id, subscriptionId, status: subscription.status, cancelAtPeriodEnd, cancelAt });
 }
 
 async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Promise<void> {
