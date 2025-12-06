@@ -95,7 +95,7 @@ export async function updateUserSubscription(
 ): Promise<void> {
   try {
     // Map Stripe status to our subscription status
-    let subscriptionStatus: 'active' | 'cancelled' | 'trial' | 'ending' = 'trial';
+    let subscriptionStatus: 'active' | 'cancelled' | 'trial' | 'ending' | 'inactive' = 'inactive';
     
     // Check if subscription is scheduled for cancellation (either cancel_at_period_end or cancel_at is set)
     const isScheduledForCancellation = cancelAtPeriodEnd || (cancelAt !== null && cancelAt !== undefined);
@@ -112,18 +112,21 @@ export async function updateUserSubscription(
     // If subscription is scheduled for cancellation and still active, set to 'ending'
     if (isScheduledForCancellation && (status === 'active' || status === 'trialing')) {
       subscriptionStatus = 'ending';
-    } else if (status === 'active' || status === 'trialing') {
+    } else if (status === 'trialing') {
+      // Stripe free trial - status is 'trial' (not 'active')
+      subscriptionStatus = 'trial';
+    } else if (status === 'active') {
       subscriptionStatus = 'active';
     } else if (status === 'canceled' || status === 'cancelled' || status === 'unpaid' || status === 'past_due') {
       subscriptionStatus = 'cancelled';
     }
 
     // Determine subscription tier based on price ID and status
-    let subscriptionTier: 'free_trial' | 'pro' | 'pro_plus' | null = null;
+    let subscriptionTier: 'free' | 'pro' | 'pro_plus' | null = null;
     
-    // If subscription is cancelled, reset to free_trial (but not if it's just 'ending')
+    // If subscription is cancelled, reset to free (but not if it's just 'ending' or 'trial')
     if (subscriptionStatus === 'cancelled') {
-      subscriptionTier = 'free_trial';
+      subscriptionTier = 'free';
     } else if (priceId) {
       // Fetch price details to determine tier for active subscriptions
       const price = await stripe.prices.retrieve(priceId, { expand: ['product'] });
@@ -135,7 +138,7 @@ export async function updateUserSubscription(
       } else if (productName.includes('pro')) {
         subscriptionTier = 'pro';
       } else {
-        subscriptionTier = 'free_trial';
+        subscriptionTier = 'free';
       }
     }
 
@@ -400,9 +403,9 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
           logger.info('Found userId from checkout session', { userId, customerId });
           // Link the customer ID to the user (if not already linked)
           await updateUserStripeCustomerId(userId, customerId);
-          // Update the subscription to canceled/free_trial
+          // Update the subscription to canceled/free
           await updateUserSubscription(userId, subscriptionId, 'canceled', priceId, undefined, true);
-          logger.info('Subscription deleted/canceled', { userId, subscriptionId, newTier: 'free_trial' });
+          logger.info('Subscription deleted/canceled', { userId, subscriptionId, newTier: 'free' });
           return;
         }
       }
@@ -414,9 +417,9 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
     return;
   }
 
-  // Pass priceId and set cancelAtPeriodEnd to true so tier gets updated to free_trial
+  // Pass priceId and set cancelAtPeriodEnd to true so tier gets updated to free
   await updateUserSubscription(data.user_id, subscriptionId, 'canceled', priceId, undefined, true);
-  logger.info('Subscription deleted/canceled', { userId: data.user_id, subscriptionId, newTier: 'free_trial' });
+  logger.info('Subscription deleted/canceled', { userId: data.user_id, subscriptionId, newTier: 'free' });
 }
 
 async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {

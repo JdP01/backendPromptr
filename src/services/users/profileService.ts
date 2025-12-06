@@ -5,7 +5,7 @@ export interface UserProfile {
   display_name: string | null;
   role: 'user' | 'admin' | 'superadmin' | 'moderator';
   subscription_tier: 'free_trial' | 'pro' | 'pro_plus' | null;
-  subscription_status: 'active' | 'cancelled' | 'trial' | 'ending' | null;
+  subscription_status: 'active' | 'cancelled' | 'trial' | 'ending' | 'inactive' | null;
   created_at: string;
 }
 

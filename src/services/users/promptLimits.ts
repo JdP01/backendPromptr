@@ -3,7 +3,7 @@ import { logger } from '../../utils/logger.js';
 
 // Define prompt limits per tier
 const PROMPT_LIMITS: Record<string, number> = {
-  'free_trial': 10,
+  'free': 10,
   'pro': 150,
   'pro_plus': 500
 };
@@ -96,7 +96,7 @@ export async function checkPromptLimit(userId: string): Promise<PromptLimitCheck
       };
     }
 
-    const tier = subscription?.subscription_tier || 'free_trial';
+    const tier = subscription?.subscription_tier || 'free';
     const isOverride = subscription?.override || false;
 
     // If override is enabled, bypass limits
@@ -110,7 +110,7 @@ export async function checkPromptLimit(userId: string): Promise<PromptLimitCheck
       };
     }
 
-    const limit = PROMPT_LIMITS[tier] ?? PROMPT_LIMITS['free_trial'] ?? 10;
+    const limit = PROMPT_LIMITS[tier] ?? PROMPT_LIMITS['free'] ?? 10;
     const currentCount = await countPromptsInBillingCycle(userId);
 
     const allowed = currentCount < limit;
@@ -138,7 +138,7 @@ export async function checkPromptLimit(userId: string): Promise<PromptLimitCheck
  * Get prompt limit for a specific tier
  */
 export function getPromptLimitForTier(tier: string): number {
-  return PROMPT_LIMITS[tier] ?? PROMPT_LIMITS['free_trial'] ?? 10;
+  return PROMPT_LIMITS[tier] ?? PROMPT_LIMITS['free'] ?? 10;
 }
 
 export { PROMPT_LIMITS };

@@ -11,11 +11,11 @@ create table public.user_subscriptions (
   user_id uuid primary key references auth.users(id) on delete cascade,
   current_period_end timestamptz,
   subscription_tier text check (
-    subscription_tier in ('free_trial', 'pro', 'pro_plus')
+    subscription_tier in ('free', 'pro', 'pro_plus')
   ),
   subscription_status text check (
-    subscription_status in ('active', 'cancelled', 'trial', 'ending')
-  ) default 'trial',
+    subscription_status in ('active', 'cancelled', 'trial', 'ending', 'inactive')
+  ) default 'inactive',
   override boolean default false,
   override_period_end timestamptz,
   created_at timestamptz default now()

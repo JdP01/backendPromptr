@@ -124,15 +124,15 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
     const approvalRate = totalRatings > 0 ? (thumbsUpCount / totalRatings) * 100 : 0;
 
     // Calculate prompt limits
-    const tier = subscription?.subscription_tier || 'free_trial';
+    const tier = subscription?.subscription_tier || 'free';
     const isOverride = subscription?.override || false;
     const promptLimit = isOverride ? Infinity : getPromptLimitForTier(tier);
     const remaining = isOverride ? Infinity : Math.max(0, promptLimit - uniqueCurrentCyclePrompts);
 
     return {
       subscription: {
-        tier: subscription?.subscription_tier || 'free_trial',
-        status: subscription?.subscription_status || 'trial',
+        tier: subscription?.subscription_tier || 'free',
+        status: subscription?.subscription_status || 'inactive',
         currentPeriodEnd: subscription?.current_period_end || null,
         isOverride: subscription?.override || false,
         stripePriceId: subscription?.stripe_price_id || null
