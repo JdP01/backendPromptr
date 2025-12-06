@@ -7,6 +7,7 @@ export interface UserLiveData {
     status: string;
     currentPeriodEnd: string | null;
     isOverride: boolean;
+    stripePriceId: string | null;
   };
   promptStats: {
     currentBillingCycle: number;
@@ -133,7 +134,8 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
         tier: subscription?.subscription_tier || 'free_trial',
         status: subscription?.subscription_status || 'trial',
         currentPeriodEnd: subscription?.current_period_end || null,
-        isOverride: subscription?.override || false
+        isOverride: subscription?.override || false,
+        stripePriceId: subscription?.stripe_price_id || null
       },
       promptStats: {
         currentBillingCycle: uniqueCurrentCyclePrompts,
