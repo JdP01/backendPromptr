@@ -14,7 +14,7 @@ create table public.user_subscriptions (
     subscription_tier in ('free_trial', 'pro', 'pro_plus')
   ),
   subscription_status text check (
-    subscription_status in ('active', 'cancelled', 'trial')
+    subscription_status in ('active', 'cancelled', 'trial', 'ending')
   ) default 'trial',
   override boolean default false,
   override_period_end timestamptz,

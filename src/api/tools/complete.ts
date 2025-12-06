@@ -4,6 +4,7 @@ import { AIClient, type CompletionRequest } from '../../services/ai/aiClient.js'
 import { logger } from '../../utils/logger.js';
 import { logTokenUsage, generatePromptID } from '../../services/dataCollection.js';
 import { questionsCache } from '../../services/questionsCache.js';
+import { checkPromptLimit } from '../../services/users/promptLimits.js';
 
 const completionSchema = z.object({
   prompt: z.string().min(1),
@@ -30,6 +31,37 @@ export const complete = async (request: FastifyRequest, reply: FastifyReply) => 
       maxTokens: validatedRequest.maxTokens,
       promptDepth: validatedRequest.promptDepth
     });
+
+    // Check prompt limits if user is authenticated
+    if (request.userId) {
+      const limitCheck = await checkPromptLimit(request.userId);
+      
+      if (!limitCheck.allowed) {
+        logger.warn('Prompt limit exceeded', {
+          userId: request.userId,
+          currentCount: limitCheck.currentCount,
+          limit: limitCheck.limit,
+          tier: limitCheck.tier
+        });
+        
+        return reply.status(429).send({
+          success: false,
+          error: limitCheck.message || 'Prompt limit reached',
+          limitInfo: {
+            currentCount: limitCheck.currentCount,
+            limit: limitCheck.limit,
+            tier: limitCheck.tier
+          }
+        });
+      }
+
+      logger.info('Prompt limit check passed', {
+        userId: request.userId,
+        currentCount: limitCheck.currentCount,
+        limit: limitCheck.limit,
+        tier: limitCheck.tier
+      });
+    }
 
     const result = await aiClient.complete(validatedRequest as CompletionRequest);
     

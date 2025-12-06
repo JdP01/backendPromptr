@@ -94,11 +94,11 @@ export async function updateUserSubscription(
 ): Promise<void> {
   try {
     // Map Stripe status to our subscription status
-    let subscriptionStatus: 'active' | 'cancelled' | 'trial' = 'trial';
+    let subscriptionStatus: 'active' | 'cancelled' | 'trial' | 'ending' = 'trial';
     
-    // If cancel_at_period_end is true, treat as cancelled even if still active
-    if (cancelAtPeriodEnd) {
-      subscriptionStatus = 'cancelled';
+    // If cancel_at_period_end is true and subscription is still active, set to 'ending'
+    if (cancelAtPeriodEnd && (status === 'active' || status === 'trialing')) {
+      subscriptionStatus = 'ending';
     } else if (status === 'active' || status === 'trialing') {
       subscriptionStatus = 'active';
     } else if (status === 'canceled' || status === 'cancelled' || status === 'unpaid' || status === 'past_due') {
@@ -108,7 +108,7 @@ export async function updateUserSubscription(
     // Determine subscription tier based on price ID and status
     let subscriptionTier: 'free_trial' | 'pro' | 'pro_plus' | null = null;
     
-    // If subscription is cancelled (or will be cancelled), reset to free_trial
+    // If subscription is cancelled, reset to free_trial (but not if it's just 'ending')
     if (subscriptionStatus === 'cancelled') {
       subscriptionTier = 'free_trial';
     } else if (priceId) {
@@ -200,6 +200,11 @@ export async function handleWebhookEvent(event: Stripe.Event): Promise<void> {
           subscriptionId: subscription.id,
           customerId: subscription.customer,
         });
+        break;
+      }
+      case 'invoice.payment_succeeded': {
+        const invoice = event.data.object as Stripe.Invoice;
+        await handleInvoicePaymentSucceeded(invoice);
         break;
       }
       default:
@@ -396,6 +401,53 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
   // Pass priceId and set cancelAtPeriodEnd to true so tier gets updated to free_trial
   await updateUserSubscription(data.user_id, subscriptionId, 'canceled', priceId, undefined, true);
   logger.info('Subscription deleted/canceled', { userId: data.user_id, subscriptionId, newTier: 'free_trial' });
+}
+
+async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {
+  const customerId = invoice.customer as string;
+  const invoiceSubscription = (invoice as any).subscription;
+  const subscriptionId = typeof invoiceSubscription === 'string' ? invoiceSubscription : invoiceSubscription?.id;
+
+  if (!subscriptionId) {
+    logger.info('Invoice payment succeeded but no subscription attached', { invoiceId: invoice.id });
+    return;
+  }
+
+  // Find user by customer ID
+  const { data, error } = await supabaseAdmin
+    .from('profiles')
+    .select('user_id')
+    .eq('stripe_customer_id', customerId)
+    .single();
+
+  if (error || !data) {
+    logger.warn('No user found for customer on invoice payment', { customerId, invoiceId: invoice.id });
+    return;
+  }
+
+  // Calculate new current_period_end (30 days from now)
+  const newPeriodEnd = Math.floor(Date.now() / 1000) + (30 * 24 * 60 * 60);
+
+  // Fetch the subscription to get price and status
+  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+  const priceId = subscription.items.data[0]?.price.id;
+
+  // Update the subscription with new period end
+  await updateUserSubscription(
+    data.user_id,
+    subscriptionId,
+    subscription.status,
+    priceId,
+    newPeriodEnd,
+    subscription.cancel_at_period_end
+  );
+
+  logger.info('Invoice payment succeeded, billing cycle reset', {
+    userId: data.user_id,
+    subscriptionId,
+    invoiceId: invoice.id,
+    newPeriodEnd: new Date(newPeriodEnd * 1000).toISOString()
+  });
 }
 
 export { stripe };

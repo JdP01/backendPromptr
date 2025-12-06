@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../supabase/supabaseAdmin.js';
+import { getPromptLimitForTier } from './promptLimits.js';
 
 export interface UserLiveData {
   subscription: {
@@ -14,6 +15,8 @@ export interface UserLiveData {
     thumbsUpCount: number;
     thumbsDownCount: number;
     approvalRate: number;
+    limit: number;
+    remaining: number;
   };
 }
 
@@ -119,6 +122,12 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
     const totalRatings = thumbsUpCount + thumbsDownCount;
     const approvalRate = totalRatings > 0 ? (thumbsUpCount / totalRatings) * 100 : 0;
 
+    // Calculate prompt limits
+    const tier = subscription?.subscription_tier || 'free_trial';
+    const isOverride = subscription?.override || false;
+    const promptLimit = isOverride ? Infinity : getPromptLimitForTier(tier);
+    const remaining = isOverride ? Infinity : Math.max(0, promptLimit - uniqueCurrentCyclePrompts);
+
     return {
       subscription: {
         tier: subscription?.subscription_tier || 'free_trial',
@@ -132,7 +141,9 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
         past7Days: past7DaysData,
         thumbsUpCount,
         thumbsDownCount,
-        approvalRate: Math.round(approvalRate)
+        approvalRate: Math.round(approvalRate),
+        limit: promptLimit,
+        remaining
       }
     };
   } catch (error) {
