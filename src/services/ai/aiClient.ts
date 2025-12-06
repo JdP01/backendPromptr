@@ -4,7 +4,6 @@ import OpenAI from 'openai';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { getRefinementPrompt } from './prompts.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,7 +24,7 @@ interface MultipleChoiceQuestion {
 }
 
 interface StructuredAnalysisResponse {
-  category: 'writing' | 'coding' | 'analytics' | 'creative' | 'research' | 'general';
+  category: 'writing' | 'coding' | 'analytics' | 'image_gen' | 'video_gen' | 'research' | 'general';
   complexityScore: number;
   qualityScore: number;
   cognitiveLoad: number;
@@ -61,8 +60,8 @@ class AIClient {
   async complete(request: CompletionRequest): Promise<CompletionResponse> {
     logger.info(`Processing completion request with provider: ${this.provider}`);
     
-    // Get the general category prompt for initial analysis
-    const instruction = getRefinementPrompt('general');
+    // Hardcoded prompt instruction
+    const instruction = 'You are an expert prompt engineer. Analyze the following user prompt carefully. First, categorize the prompt into one of these categories: writing, coding, analytics, image_gen, video_gen, research, or general. Then consider its complexity, clarity, and the depth of response it would require. Based on your analysis, generate 2-8 multiple choice questions that will help refine and improve the prompt. The number of questions should scale with the prompt\'s complexity - simpler prompts should get 2-4 questions, while complex prompts should get 6-8 questions. Each question should focus on clarifying ambiguity, adding specificity, or exploring different angles of the topic. Do not ask about the expected format such as MLA,APA, IEEE, or others and do not ask about length of the users final output such as essay or paper length just questions regarding the topic.';
     
     const combinedPrompt = `${instruction}
 
@@ -95,8 +94,8 @@ When generating questions, consider the complexity of the user's prompt. More co
         properties: {
           category: {
             type: 'string',
-            enum: ['writing', 'coding', 'analytics', 'creative', 'research', 'general'],
-            description: 'The primary category of the prompt: writing (essays, papers, content), coding (programming, development), analytics (data analysis, statistics), creative (art, design, brainstorming), research (academic, investigation), or general (everything else)'
+            enum: ['writing', 'coding', 'analytics', 'image_gen', 'video_gen', 'research', 'general'],
+            description: 'The primary category of the prompt: writing (essays, papers, content), coding (programming, development), analytics (data analysis, statistics), image_gen (image generation, visual art), video_gen (video generation, animation), research (academic, investigation), or general (everything else)'
           },
           complexityScore: {
             type: 'number',

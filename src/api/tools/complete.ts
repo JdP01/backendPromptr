@@ -45,7 +45,12 @@ export const complete = async (request: FastifyRequest, reply: FastifyReply) => 
     
     // Store questions in memory cache for validation in /refine
     if (result.structuredData?.questions) {
-      questionsCache.set(promptID, result.structuredData.questions, request.userId, result.structuredData.category);
+      questionsCache.set(
+        promptID, 
+        result.structuredData.questions, 
+        request.userId,
+        result.structuredData.category // Store the category
+      );
       logger.info('Stored questions in cache', { 
         promptID, 
         questionCount: result.structuredData.questions.length,

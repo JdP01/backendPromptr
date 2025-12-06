@@ -8,7 +8,7 @@ interface CachedQuestions {
   timestamp: number;
   userId?: string;
   loadingAnswer?: string; // Answer to loading question (a, b, c, or d)
-  category?: 'writing' | 'coding' | 'analytics' | 'creative' | 'research' | 'general';
+  category?: string; // Category of the prompt (writing, coding, analytics, etc.)
 }
 
 class QuestionsCache {
@@ -26,7 +26,7 @@ class QuestionsCache {
   /**
    * Store questions for a promptID
    */
-  set(promptID: string, questions: any[], userId?: string, category?: 'writing' | 'coding' | 'analytics' | 'creative' | 'research' | 'general'): void {
+  set(promptID: string, questions: any[], userId?: string, category?: string): void {
     this.cache.set(promptID, {
       questions,
       timestamp: Date.now(),
@@ -76,7 +76,7 @@ class QuestionsCache {
   /**
    * Get category for a promptID
    */
-  getCategory(promptID: string): 'writing' | 'coding' | 'analytics' | 'creative' | 'research' | 'general' | null {
+  getCategory(promptID: string): string | null {
     const cached = this.cache.get(promptID);
     return cached?.category || null;
   }

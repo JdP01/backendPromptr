@@ -68,8 +68,8 @@ export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
     const loadingAnswer = questionsCache.getLoadingAnswer(validatedRequest.promptID);
     const promptDepth: number = loadingAnswer ? (LOADING_ANSWER_TO_PROMPT_DEPTH[loadingAnswer] ?? 100) : 100; // Default to 150
     
-    // Get category from cache
-    const category = questionsCache.getCategory(validatedRequest.promptID) || 'general';
+    // Get the category from the cache
+    const category = questionsCache.getCategory(validatedRequest.promptID);
     
     logger.info('Mapped loading answer to promptDepth and retrieved category', {
       promptID: validatedRequest.promptID,
@@ -86,7 +86,7 @@ export const refine = async (request: FastifyRequest, reply: FastifyReply) => {
       responseLength: validatedRequest.responseLength,
       questions: storedQuestions,
       promptDepth, // Use backend-mapped value, ignore any client-sent value
-      category // Pass category from cache
+      category: category as any // Pass the category from the cache
     });
     
     // Clean up cache after successful refinement
