@@ -95,10 +95,21 @@ export async function updateUserSubscription(
 ): Promise<void> {
   try {
     // Map Stripe status to our subscription status
-    let subscriptionStatus: 'active' | 'cancelled' | 'trial' | 'ending' | 'inactive' = 'inactive';
+    let subscriptionStatus: 'active' | 'cancelled' | 'trial' | 'ending' | 'inactive' | 'trial_ending' = 'inactive';
     
     // Check if subscription is scheduled for cancellation (either cancel_at_period_end or cancel_at is set)
     const isScheduledForCancellation = cancelAtPeriodEnd || (cancelAt !== null && cancelAt !== undefined);
+    
+    // Check current subscription status in database to determine if it's a trial being cancelled
+    let currentStatus: string | null = null;
+    if (isScheduledForCancellation) {
+      const { data: currentSub } = await supabaseAdmin
+        .from('user_subscriptions')
+        .select('subscription_status')
+        .eq('user_id', userId)
+        .single();
+      currentStatus = currentSub?.subscription_status || null;
+    }
     
     logger.info('Processing subscription update', {
       userId,
@@ -106,12 +117,18 @@ export async function updateUserSubscription(
       status,
       cancelAtPeriodEnd,
       cancelAt,
-      isScheduledForCancellation
+      isScheduledForCancellation,
+      currentStatus
     });
     
-    // If subscription is scheduled for cancellation and still active, set to 'ending'
+    // If subscription is scheduled for cancellation, check if it's a trial or active subscription
     if (isScheduledForCancellation && (status === 'active' || status === 'trialing')) {
-      subscriptionStatus = 'ending';
+      // If current status is 'trial', set to 'trial_ending' instead of 'ending'
+      if (currentStatus === 'trial') {
+        subscriptionStatus = 'trial_ending';
+      } else {
+        subscriptionStatus = 'ending';
+      }
     } else if (status === 'trialing') {
       // Stripe free trial - status is 'trial' (not 'active')
       subscriptionStatus = 'trial';
