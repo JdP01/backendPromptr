@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import { config } from '../../config.js';
 import { logger } from '../../utils/logger.js';
 import type { MultipleChoiceQuestion } from './aiClient.js';
+import { getRefinementPrompt } from './prompts.js';
 
 export interface RefinePromptRequest {
   originalPrompt: string;
@@ -9,7 +10,8 @@ export interface RefinePromptRequest {
   answers: Record<number, string>; // value is 'a'|'b'|'c'|'d' or 'other: <text>'
   cognitiveLoad: number; // 0-10
   promptDepth: number; // 100-300 words for prompt length (controlled by loading question answer)
-  responseLength?: number; // 100-1500+ words for expected response length
+  responseLength?: number; // 100-1500+ words for expected response length (only used for writing category)
+  category?: 'writing' | 'coding' | 'analytics' | 'creative' | 'research' | 'general';
 }
 
 export interface RefinePromptResponse {
@@ -44,17 +46,25 @@ function buildQuestionsAndAnswers(req: RefinePromptRequest): string {
 
 function buildRefinementInstruction(req: RefinePromptRequest): string {
   const promptDepth = req.promptDepth || 300;
-  const responseLength = req.responseLength ;
+  const category = req.category || 'general';
   const qa = buildQuestionsAndAnswers(req);
   
-  return `You are an expert prompt engineer. Transform the user's original prompt into a clear, actionable directive using their answers.
+  // Get category-specific base instruction
+  const baseInstruction = getRefinementPrompt(category);
+  
+  // Only include response length for writing category
+  const responseLengthInstruction = category === 'writing' && req.responseLength
+    ? `TARGET RESPONSE LENGTH: ~${req.responseLength} words\n`
+    : '';
+  
+  return `${baseInstruction}
+
+    Transform the user's original prompt into a clear, actionable directive using their answers.
     Core requirements:
     - Output ONLY the refined prompt (no meta-commentary)
     - Be specific and concrete: replace vague terms with precise instructions
     - Include relevant context from Q&A directly in the prompt
     - Describe inputs directly rather than using placeholder syntax like {{variable}}
-    - For code requests: specify language, key functions, error handling, and expected output format
-    - For visual requests: describe visual requirements directly with concrete details
     - Structure naturally—use sections/headings only if helpful
 
     Instructions:
@@ -63,8 +73,7 @@ function buildRefinementInstruction(req: RefinePromptRequest): string {
     3. Output a single, refined prompt that can be used directly
     ---
     TARGET PROMPT LENGTH: ~${promptDepth} words
-    TARGET RESPONSE LENGTH: ~${responseLength} words
-
+    ${responseLengthInstruction}
     ORIGINAL PROMPT:
     ${req.originalPrompt}
 
