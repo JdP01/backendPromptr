@@ -278,9 +278,16 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session):
     const subscriptionId = session.subscription as string;
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
     const priceId = subscription.items.data[0]?.price.id;
-    const currentPeriodEnd = (subscription as any).current_period_end;
+    let currentPeriodEnd = (subscription as any).current_period_end;
     const cancelAtPeriodEnd = (subscription as any).cancel_at_period_end;
     const cancelAt = (subscription as any).cancel_at;
+    
+    // If it's a trial, set current_period_end to 7 days from trial start
+    if (subscription.status === 'trialing' && (subscription as any).trial_start) {
+      const trialStart = (subscription as any).trial_start;
+      currentPeriodEnd = trialStart + (7 * 24 * 60 * 60); // 7 days in seconds
+      logger.info('Setting trial period end', { trialStart, currentPeriodEnd, trialStartDate: new Date(trialStart * 1000), periodEndDate: new Date(currentPeriodEnd * 1000) });
+    }
     
     await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancelAt);
   }
@@ -292,9 +299,16 @@ async function handleSubscriptionCreated(subscription: Stripe.Subscription): Pro
   const customerId = subscription.customer as string;
   const subscriptionId = subscription.id;
   const priceId = subscription.items.data[0]?.price.id;
-  const currentPeriodEnd = (subscription as any).current_period_end;
+  let currentPeriodEnd = (subscription as any).current_period_end;
   const cancelAtPeriodEnd = (subscription as any).cancel_at_period_end;
   const cancelAt = (subscription as any).cancel_at;
+  
+  // If it's a trial, set current_period_end to 7 days from trial start
+  if (subscription.status === 'trialing' && (subscription as any).trial_start) {
+    const trialStart = (subscription as any).trial_start;
+    currentPeriodEnd = trialStart + (7 * 24 * 60 * 60); // 7 days in seconds
+    logger.info('Setting trial period end in subscription created', { trialStart, currentPeriodEnd });
+  }
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
@@ -343,9 +357,16 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription): Pro
   const customerId = subscription.customer as string;
   const subscriptionId = subscription.id;
   const priceId = subscription.items.data[0]?.price.id;
-  const currentPeriodEnd = (subscription as any).current_period_end;
+  let currentPeriodEnd = (subscription as any).current_period_end;
   const cancelAtPeriodEnd = (subscription as any).cancel_at_period_end;
   const cancelAt = (subscription as any).cancel_at;
+  
+  // If it's a trial, set current_period_end to 7 days from trial start
+  if (subscription.status === 'trialing' && (subscription as any).trial_start) {
+    const trialStart = (subscription as any).trial_start;
+    currentPeriodEnd = trialStart + (7 * 24 * 60 * 60); // 7 days in seconds
+    logger.info('Setting trial period end in subscription updated', { trialStart, currentPeriodEnd });
+  }
 
   // Find user by customer ID
   const { data, error } = await supabaseAdmin
