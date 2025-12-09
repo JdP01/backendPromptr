@@ -44,13 +44,20 @@ export const complete = async (request: FastifyRequest, reply: FastifyReply) => 
           tier: limitCheck.tier
         });
         
+        const remaining = limitCheck.limit - limitCheck.currentCount;
+        const tierName = limitCheck.tier === 'pro_plus' ? 'Pro Plus' : 
+                        limitCheck.tier === 'pro' ? 'Pro' : 'Free';
+        
         return reply.status(429).send({
           success: false,
-          error: limitCheck.message || 'Prompt limit reached',
+          error: 'Prompt limit reached',
+          message: `You've reached your monthly limit of ${limitCheck.limit} prompts for ${tierName}. Your limit will reset at the start of your next billing cycle.`,
+          isLimitError: true,
           limitInfo: {
             currentCount: limitCheck.currentCount,
             limit: limitCheck.limit,
-            tier: limitCheck.tier
+            tier: limitCheck.tier,
+            remaining: Math.max(0, remaining)
           }
         });
       }

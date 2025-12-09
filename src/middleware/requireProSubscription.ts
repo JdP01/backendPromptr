@@ -3,6 +3,7 @@ import { getUserProfile } from '../services/users/profileService.js';
 
 /**
  * Middleware to ensure user has at least a 'pro' subscription tier
+ * and valid subscription status (active, trial, ending, trial_ending)
  * Must be used after `verifyToken` middleware which attaches `request.userId`
  */
 export async function requireProSubscription(
@@ -24,17 +25,32 @@ export async function requireProSubscription(
     }
 
     const tier = profile.subscription_tier;
+    const status = profile.subscription_status;
 
+    // Check if user has required tier
     if (tier !== 'pro' && tier !== 'pro_plus') {
       reply.status(402).send({
         success: false,
         error: 'Subscription required',
-        message: 'You must subscribe to Pro or Pro Plus to use this tool.'
+        message: 'You need an active Pro or Pro Plus subscription to use Promptr.',
+        requiresSubscription: true
       });
       return;
     }
 
-    // User has required tier, continue
+    // Check if subscription status is valid (active, trial, ending, trial_ending)
+    const validStatuses = ['active', 'trial', 'ending', 'trial_ending'];
+    if (!status || !validStatuses.includes(status)) {
+      reply.status(402).send({
+        success: false,
+        error: 'Subscription inactive',
+        message: 'Your subscription is not active. Please renew your subscription to continue using Promptr.',
+        requiresSubscription: true
+      });
+      return;
+    }
+
+    // User has required tier and valid status, continue
   } catch (error) {
     console.error('Error checking subscription tier:', error);
     reply.status(500).send({ error: 'Internal server error' });
