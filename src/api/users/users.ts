@@ -300,4 +300,52 @@ export async function userRoutes(fastify: FastifyInstance) {
       }
     }
   );
+
+  /**
+   * POST /redeem-promo
+   * Redeem a promo code to upgrade to Pro trial
+   * Requires authentication
+   */
+  fastify.post(
+    '/redeem-promo',
+    {
+      preHandler: [verifyToken]
+    },
+    async (request, reply) => {
+      try {
+        const userId = request.userId!;
+        const { promoCode } = request.body as { promoCode?: string };
+
+        if (!promoCode || typeof promoCode !== 'string' || promoCode.trim().length === 0) {
+          reply.status(400).send({ 
+            success: false,
+            error: 'Promo code is required' 
+          });
+          return;
+        }
+
+        const { applyPromoCode } = await import('../../services/users/promo.js');
+        const result = await applyPromoCode(userId, promoCode);
+
+        if (!result.success) {
+          reply.status(result.alreadyRedeemed ? 409 : 400).send({
+            success: false,
+            error: result.message
+          });
+          return;
+        }
+
+        reply.send({
+          success: true,
+          message: result.message
+        });
+      } catch (error) {
+        console.error('Error redeeming promo code:', error);
+        reply.status(500).send({ 
+          success: false,
+          error: 'Failed to redeem promo code' 
+        });
+      }
+    }
+  );
 }

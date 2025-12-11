@@ -6,7 +6,6 @@ export interface UserLiveData {
     tier: string;
     status: string;
     currentPeriodEnd: string | null;
-    isOverride: boolean;
     stripePriceId: string | null;
   };
   promptStats: {
@@ -125,16 +124,14 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
 
     // Calculate prompt limits
     const tier = subscription?.subscription_tier || 'free';
-    const isOverride = subscription?.override || false;
-    const promptLimit = isOverride ? Infinity : getPromptLimitForTier(tier);
-    const remaining = isOverride ? Infinity : Math.max(0, promptLimit - uniqueCurrentCyclePrompts);
+    const promptLimit = getPromptLimitForTier(tier);
+    const remaining = Math.max(0, promptLimit - uniqueCurrentCyclePrompts);
 
     return {
       subscription: {
         tier: subscription?.subscription_tier || 'free',
         status: subscription?.subscription_status || 'inactive',
         currentPeriodEnd: subscription?.current_period_end || null,
-        isOverride: subscription?.override || false,
         stripePriceId: subscription?.stripe_price_id || null
       },
       promptStats: {

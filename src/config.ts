@@ -31,4 +31,7 @@ export const config = {
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
   stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY || '',
+  
+  // Promo Codes
+  promoCodes: process.env.PROMO_CODES ? process.env.PROMO_CODES.split(',').map(code => code.trim().toUpperCase()) : [],
 };

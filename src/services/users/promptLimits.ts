@@ -81,7 +81,7 @@ export async function checkPromptLimit(userId: string): Promise<PromptLimitCheck
     // Fetch user's subscription tier
     const { data: subscription, error: subError } = await supabaseAdmin
       .from('user_subscriptions')
-      .select('subscription_tier, override')
+      .select('subscription_tier')
       .eq('user_id', userId)
       .single();
 
@@ -97,19 +97,6 @@ export async function checkPromptLimit(userId: string): Promise<PromptLimitCheck
     }
 
     const tier = subscription?.subscription_tier || 'free';
-    const isOverride = subscription?.override || false;
-
-    // If override is enabled, bypass limits
-    if (isOverride) {
-      return {
-        allowed: true,
-        currentCount: 0,
-        limit: Infinity,
-        tier,
-        message: 'Unlimited access (override enabled)'
-      };
-    }
-
     const limit = PROMPT_LIMITS[tier] ?? PROMPT_LIMITS['free'] ?? 10;
     const currentCount = await countPromptsInBillingCycle(userId);
 
