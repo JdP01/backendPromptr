@@ -2,6 +2,7 @@ import Stripe from 'stripe';
 import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { supabaseAdmin } from './supabase/supabaseAdmin.js';
+import { recordTrialUsage, getCardFingerprint, checkCardFingerprintEligibility } from './trialEligibility.js';
 
 // Initialize Stripe
 const stripe = new Stripe(config.stripeSecretKey, {
@@ -253,13 +254,14 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session):
   // Check both metadata.userId and client_reference_id (pricing table uses client_reference_id)
   const userId = session.metadata?.userId || session.client_reference_id;
   const customerId = session.customer as string;
+  const customerEmail = session.customer_details?.email || session.customer_email;
 
   // Debug: Log the entire session to see what data we're getting
   logger.info('Checkout session data', { 
     sessionId: session.id,
     metadata: session.metadata,
     clientReferenceId: session.client_reference_id,
-    customerEmail: session.customer_email,
+    customerEmail,
     customer: customerId
   });
 
@@ -276,20 +278,78 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session):
   // If subscription was created, fetch full subscription details and update
   if (session.subscription) {
     const subscriptionId = session.subscription as string;
-    const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
+      expand: ['default_payment_method']
+    });
     const priceId = subscription.items.data[0]?.price.id;
     let currentPeriodEnd = (subscription as any).current_period_end;
     const cancelAtPeriodEnd = (subscription as any).cancel_at_period_end;
     const cancelAt = (subscription as any).cancel_at;
     
     // If it's a trial, set current_period_end to 7 days from trial start
-    if (subscription.status === 'trialing' && (subscription as any).trial_start) {
+    const isTrialing = subscription.status === 'trialing';
+    if (isTrialing && (subscription as any).trial_start) {
       const trialStart = (subscription as any).trial_start;
       currentPeriodEnd = trialStart + (7 * 24 * 60 * 60); // 7 days in seconds
       logger.info('Setting trial period end', { trialStart, currentPeriodEnd, trialStartDate: new Date(trialStart * 1000), periodEndDate: new Date(currentPeriodEnd * 1000) });
     }
     
     await updateUserSubscription(userId, subscriptionId, subscription.status, priceId, currentPeriodEnd, cancelAtPeriodEnd, cancelAt);
+
+    // Record trial usage in trial_history if this is a trial
+    if (isTrialing && customerEmail) {
+      try {
+        // Get payment method details
+        let cardFingerprint: string | null = null;
+        const defaultPaymentMethod = subscription.default_payment_method;
+        
+        if (defaultPaymentMethod) {
+          const paymentMethodId = typeof defaultPaymentMethod === 'string' 
+            ? defaultPaymentMethod 
+            : defaultPaymentMethod.id;
+          cardFingerprint = await getCardFingerprint(paymentMethodId);
+
+          // Double-check card fingerprint eligibility (in case someone bypassed the API)
+          if (cardFingerprint) {
+            const isEligible = await checkCardFingerprintEligibility(cardFingerprint);
+            if (!isEligible) {
+              logger.warn('Card fingerprint already used for trial - ending trial immediately', {
+                userId,
+                cardFingerprint,
+                subscriptionId
+              });
+              // End trial immediately and start billing
+              await stripe.subscriptions.update(subscriptionId, {
+                trial_end: 'now'
+              });
+              return; // Don't record this trial since we're canceling it
+            }
+          }
+        }
+
+        // Record trial usage
+        const trialUsageParams: any = {
+          email: customerEmail,
+          stripeCustomerId: customerId,
+          supabaseUserId: userId
+        };
+        
+        if (cardFingerprint) {
+          trialUsageParams.cardFingerprint = cardFingerprint;
+        }
+        
+        await recordTrialUsage(trialUsageParams);
+
+        logger.info('Trial usage recorded successfully', { 
+          userId, 
+          email: customerEmail,
+          cardFingerprint: cardFingerprint || 'none'
+        });
+      } catch (error) {
+        logger.error('Error recording trial usage', { error, userId, customerEmail });
+        // Don't throw - we don't want to fail the checkout if trial recording fails
+      }
+    }
   }
 
   logger.info('Checkout session completed', { userId, customerId, sessionId: session.id });

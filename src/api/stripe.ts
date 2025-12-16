@@ -9,9 +9,14 @@ import {
   stripe,
 } from '../services/stripeService.js';
 import { verifyToken } from '../middleware/verifyToken.js';
+import { checkTrialEligibility } from '../services/trialEligibility.js';
 
 interface CreatePortalSessionBody {
   returnUrl?: string | undefined;
+}
+
+interface CreateCheckoutSessionBody {
+  priceId: string;
 }
 
 /**
@@ -119,6 +124,106 @@ async function webhookHandler(
 }
 
 /**
+ * Create a Stripe Checkout Session with dynamic trial eligibility
+ * POST /api/stripe/create-checkout-session
+ */
+async function createCheckoutSessionHandler(
+  request: FastifyRequest<{ Body: CreateCheckoutSessionBody }>,
+  reply: FastifyReply
+) {
+  try {
+    const userId = (request as any).user?.id;
+    const userEmail = (request as any).user?.email;
+
+    if (!userId || !userEmail) {
+      return reply.status(401).send({ success: false, error: 'Unauthorized' });
+    }
+
+    const { priceId } = request.body;
+
+    if (!priceId) {
+      return reply.status(400).send({ success: false, error: 'Price ID is required' });
+    }
+
+    // Check if user already has an existing Stripe customer
+    const existingCustomerId = await getCustomerIdByUserId(userId);
+
+    // Check trial eligibility
+    const eligibility = await checkTrialEligibility(userEmail, existingCustomerId || undefined);
+
+    logger.info('Trial eligibility check result', { 
+      userId, 
+      email: userEmail, 
+      eligible: eligibility.eligible,
+      reason: eligibility.reason
+    });
+
+    // Build checkout session config
+    const sessionConfig: Stripe.Checkout.SessionCreateParams = {
+      customer_email: existingCustomerId ? undefined : userEmail, // Don't set email if customer exists
+      client_reference_id: userId,
+      mode: 'subscription',
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${config.frontendUrl}/pages/checkout/success.html?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${config.frontendUrl}/pages/checkout/cancel.html`,
+      payment_method_collection: 'always', // Always require payment method
+      metadata: {
+        userId,
+        trialEligible: eligibility.eligible.toString()
+      }
+    };
+
+    // Add customer if exists
+    if (existingCustomerId) {
+      sessionConfig.customer = existingCustomerId;
+    }
+
+    // Conditionally add trial based on eligibility
+    if (eligibility.eligible) {
+      sessionConfig.subscription_data = {
+        trial_period_days: 7,
+        metadata: {
+          userId,
+          hadTrial: 'true'
+        }
+      };
+    } else {
+      // No trial - immediate billing
+      sessionConfig.subscription_data = {
+        trial_period_days: 0,
+        metadata: {
+          userId,
+          hadTrial: 'false'
+        }
+      };
+    }
+
+    const session = await stripe.checkout.sessions.create(sessionConfig);
+
+    logger.info('Checkout session created', { 
+      userId, 
+      sessionId: session.id,
+      hasTrial: eligibility.eligible 
+    });
+
+    return reply.send({
+      success: true,
+      url: session.url,
+      hasTrial: eligibility.eligible,
+      message: eligibility.eligible 
+        ? '7-day free trial included!' 
+        : eligibility.reason || 'Starting paid subscription'
+    });
+  } catch (error: any) {
+    logger.error('Error in createCheckoutSessionHandler', { error });
+    return reply.status(500).send({
+      success: false,
+      error: error.message || 'Failed to create checkout session',
+    });
+  }
+}
+
+/**
  * Register Stripe routes
  */
 export async function stripeRoutes(fastify: FastifyInstance) {
@@ -127,6 +232,12 @@ export async function stripeRoutes(fastify: FastifyInstance) {
     '/create-portal-session',
     { preHandler: verifyToken },
     createPortalSessionHandler
+  );
+
+  fastify.post<{ Body: CreateCheckoutSessionBody }>(
+    '/create-checkout-session',
+    { preHandler: verifyToken },
+    createCheckoutSessionHandler
   );
 
   // Webhook route (no auth, verified by Stripe signature)
