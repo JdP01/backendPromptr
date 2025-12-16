@@ -55,7 +55,11 @@ export async function userRoutes(fastify: FastifyInstance) {
         const userProfile = await getUserProfile(userId);
 
         if (!userProfile) {
-          reply.status(404).send({ error: 'User profile not found' });
+          // Profile deleted but auth still exists (zombie account)
+          reply.status(401).send({ 
+            error: 'Account deleted',
+            accountDeleted: true 
+          });
           return;
         }
 
@@ -210,11 +214,14 @@ export async function userRoutes(fastify: FastifyInstance) {
         }
 
         // Delete user from Supabase Auth (cascade will handle related data)
-        const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
+        const { error: authDeleteError } = await supabaseAdmin.auth.admin.deleteUser(userId);
 
-        if (error) {
-          logger.error('Error deleting user from auth', { userId, error });
-          reply.status(500).send({ error: 'Failed to delete account' });
+        if (authDeleteError) {
+          logger.error('Error deleting user from auth', { userId, error: authDeleteError });
+          reply.status(500).send({ 
+            error: 'Failed to delete account from authentication system',
+            details: authDeleteError.message 
+          });
           return;
         }
 
@@ -243,6 +250,17 @@ export async function userRoutes(fastify: FastifyInstance) {
     async (request, reply) => {
       try {
         const userId = request.userId!;
+        
+        // Check if profile exists first
+        const profile = await getUserProfile(userId);
+        if (!profile) {
+          reply.status(401).send({ 
+            error: 'Account deleted',
+            accountDeleted: true 
+          });
+          return;
+        }
+        
         const liveData = await getUserLiveData(userId);
 
         if (!liveData) {
