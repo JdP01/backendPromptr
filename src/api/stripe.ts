@@ -188,9 +188,8 @@ async function createCheckoutSessionHandler(
         }
       };
     } else {
-      // No trial - immediate billing
+      // No trial - immediate billing (don't set trial_period_days at all)
       sessionConfig.subscription_data = {
-        trial_period_days: 0,
         metadata: {
           userId,
           hadTrial: 'false'
