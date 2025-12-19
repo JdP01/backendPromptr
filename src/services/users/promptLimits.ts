@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '../supabase/supabaseAdmin.js';
 import { logger } from '../../utils/logger.js';
+import { getTrialHistoryUsage } from '../trialEligibility.js';
 
 // Define prompt limits per tier
 const PROMPT_LIMITS: Record<string, number> = {
@@ -69,10 +70,11 @@ export async function countPromptsInBillingCycle(userId: string): Promise<number
 
 /**
  * Check if user can create a new prompt based on their tier limits
+ * For free tier users, uses trial_history as source of truth (persists across account deletions)
  */
 export async function checkPromptLimit(userId: string): Promise<PromptLimitCheck> {
   try {
-    // Fetch user's subscription tier
+    // Fetch user's subscription tier and email
     const { data: subscription, error: subError } = await supabaseAdmin
       .from('user_subscriptions')
       .select('subscription_tier')
@@ -92,7 +94,30 @@ export async function checkPromptLimit(userId: string): Promise<PromptLimitCheck
 
     const tier = subscription?.subscription_tier || 'free';
     const limit = PROMPT_LIMITS[tier] ?? PROMPT_LIMITS['free'] ?? 10;
-    const currentCount = await countPromptsInBillingCycle(userId);
+    
+    // For free tier, use trial_history as source of truth (prevents fraud)
+    let currentCount: number;
+    if (tier === 'free') {
+      // Get user email from auth
+      const { data: { user }, error: userError } = await supabaseAdmin.auth.admin.getUserById(userId);
+      
+      if (userError || !user?.email) {
+        logger.error('Error fetching user email for free tier limit check', { userId, error: userError });
+        // Fallback to ai_interactions count if we can't get email
+        currentCount = await countPromptsInBillingCycle(userId);
+      } else {
+        // Use trial_history as source of truth
+        currentCount = await getTrialHistoryUsage({ userId, email: user.email });
+        logger.info('Using trial_history for free tier limit check', { 
+          userId, 
+          email: user.email, 
+          currentCount 
+        });
+      }
+    } else {
+      // For paid tiers, use ai_interactions count
+      currentCount = await countPromptsInBillingCycle(userId);
+    }
 
     const allowed = currentCount < limit;
 

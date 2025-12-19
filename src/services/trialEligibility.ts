@@ -102,7 +102,8 @@ export async function recordTrialUsage(params: {
         card_fingerprint: params.cardFingerprint,
         supabase_user_id: params.supabaseUserId,
         trial_used: true,
-        trial_used_at: new Date().toISOString()
+        trial_used_at: new Date().toISOString(),
+        current_period_use: 0 // Initialize prompt counter
       });
 
     if (error) {
@@ -127,5 +128,135 @@ export async function getCardFingerprint(paymentMethodId: string): Promise<strin
   } catch (error) {
     logger.error('Error retrieving payment method', { error, paymentMethodId });
     return null;
+  }
+}
+/**
+ * Get or create trial_history record for a user
+ * This is the source of truth for prompt usage to prevent fraud
+ */
+export async function getOrCreateTrialHistory(params: {
+  userId: string;
+  email: string;
+}): Promise<{ id: string; current_period_use: number } | null> {
+  try {
+    // Try to find existing record by user_id or email
+    const { data: existingRecords, error: fetchError } = await supabaseAdmin
+      .from('trial_history')
+      .select('id, current_period_use')
+      .or(`supabase_user_id.eq.${params.userId},email.eq.${params.email}`)
+      .limit(1);
+
+    if (fetchError) {
+      logger.error('Error fetching trial history', { error: fetchError, params });
+      return null;
+    }
+
+    // If record exists, return it
+    if (existingRecords && existingRecords.length > 0) {
+      const record = existingRecords[0];
+      if (!record) {
+        logger.error('Record is null despite array having length');
+        return null;
+      }
+      logger.info('Found existing trial history', { 
+        id: record.id, 
+        currentUse: record.current_period_use,
+        userId: params.userId 
+      });
+      return {
+        id: record.id,
+        current_period_use: record.current_period_use || 0
+      };
+    }
+
+    // Create new record if doesn't exist
+    const { data: newRecord, error: insertError } = await supabaseAdmin
+      .from('trial_history')
+      .insert({
+        supabase_user_id: params.userId,
+        email: params.email,
+        trial_used: false,
+        current_period_use: 0
+      })
+      .select('id, current_period_use')
+      .single();
+
+    if (insertError) {
+      logger.error('Error creating trial history', { error: insertError, params });
+      return null;
+    }
+
+    logger.info('Created new trial history record', { 
+      id: newRecord.id, 
+      userId: params.userId 
+    });
+    
+    return {
+      id: newRecord.id,
+      current_period_use: 0
+    };
+  } catch (error) {
+    logger.error('Error in getOrCreateTrialHistory', { error, params });
+    return null;
+  }
+}
+
+/**
+ * Increment prompt usage counter in trial_history
+ * This is the source of truth that persists even if account is deleted
+ */
+export async function incrementTrialHistoryUsage(params: {
+  userId: string;
+  email: string;
+}): Promise<boolean> {
+  try {
+    // Get or create the trial history record
+    const record = await getOrCreateTrialHistory(params);
+    
+    if (!record) {
+      logger.error('Failed to get/create trial history for usage increment', params);
+      return false;
+    }
+
+    // Increment the counter
+    const { error } = await supabaseAdmin
+      .from('trial_history')
+      .update({ 
+        current_period_use: (record.current_period_use || 0) + 1,
+        supabase_user_id: params.userId // Update user_id in case it changed
+      })
+      .eq('id', record.id);
+
+    if (error) {
+      logger.error('Error incrementing trial history usage', { error, params, recordId: record.id });
+      return false;
+    }
+
+    logger.info('Incremented trial history usage', { 
+      recordId: record.id,
+      newCount: (record.current_period_use || 0) + 1,
+      userId: params.userId 
+    });
+    
+    return true;
+  } catch (error) {
+    logger.error('Error in incrementTrialHistoryUsage', { error, params });
+    return false;
+  }
+}
+
+/**
+ * Get current prompt usage from trial_history
+ */
+export async function getTrialHistoryUsage(params: {
+  userId: string;
+  email: string;
+}): Promise<number> {
+  try {
+    const record = await getOrCreateTrialHistory(params);
+    return record?.current_period_use || 0;
+  } catch (error) {
+    logger.error('Error in getTrialHistoryUsage', { error, params });
+    return 0;
   }
 }

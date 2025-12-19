@@ -3,6 +3,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { logger } from '../utils/logger.js';
 import { supabaseAdmin } from './supabase/supabaseAdmin.js';
+import { incrementTrialHistoryUsage } from './trialEligibility.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -78,6 +79,7 @@ function logTokenUsageToCSV(data: TokenUsageData): void {
 
 /**
  * Logs token usage to the database using the stored function
+ * Also increments trial_history usage counter for free tier users (once per unique promptID)
  */
 async function logTokenUsageToDatabase(data: TokenUsageData): Promise<void> {
   if (!data.userId) {
@@ -129,6 +131,40 @@ async function logTokenUsageToDatabase(data: TokenUsageData): Promise<void> {
       cachedTokens,
       cacheHitRate: cacheHitRateNum
     });
+
+    // For free tier users, increment trial_history counter
+    // Only increment when prompt refinement is complete (not during question generation)
+    // This ensures we only count completed workflows, not abandoned ones
+    if (data.purposeUsed === 'refine_prompt') {
+      // Check user's tier
+      const { data: subscription } = await supabaseAdmin
+        .from('user_subscriptions')
+        .select('subscription_tier')
+        .eq('user_id', data.userId)
+        .single();
+
+      const tier = subscription?.subscription_tier || 'free';
+      
+      if (tier === 'free') {
+        // Get user email
+        const { data: { user } } = await supabaseAdmin.auth.admin.getUserById(data.userId);
+        
+        if (user?.email) {
+          const success = await incrementTrialHistoryUsage({
+            userId: data.userId,
+            email: user.email
+          });
+
+          if (success) {
+            logger.info('Incremented trial_history usage for free tier user', {
+              userId: data.userId,
+              email: user.email,
+              promptID: data.promptID
+            });
+          }
+        }
+      }
+    }
   } catch (error) {
     logger.error('Failed to log token usage to database', {
       error: error instanceof Error ? error.message : String(error),
