@@ -47,16 +47,10 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
       billingCycleStart = new Date(currentPeriodEnd);
       billingCycleStart.setDate(billingCycleStart.getDate() - 30);
     } else {
-      // If no subscription, use account creation date
-      const { data: profile } = await supabaseAdmin
-        .from('profiles')
-        .select('created_at')
-        .eq('user_id', userId)
-        .single();
-      
-      if (profile?.created_at) {
-        billingCycleStart = new Date(profile.created_at);
-      }
+      // If no subscription or current_period_end, use a rolling 30-day window
+      // This ensures free tier users get proper billing cycle stats
+      billingCycleStart = new Date();
+      billingCycleStart.setDate(billingCycleStart.getDate() - 30);
     }
 
     // Fetch prompt stats for current billing cycle (count unique prompt_ids)
@@ -156,7 +150,7 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
  */
 export function formatSubscriptionTier(tier: string): string {
   const tierMap: Record<string, string> = {
-    'free_trial': 'Free Trial',
+    'free': 'Free',
     'pro': 'Pro',
     'pro_plus': 'Pro+'
   };

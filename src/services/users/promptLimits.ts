@@ -40,16 +40,10 @@ export async function countPromptsInBillingCycle(userId: string): Promise<number
       billingCycleStart = new Date(periodEnd);
       billingCycleStart.setDate(billingCycleStart.getDate() - 30);
     } else {
-      // If no subscription, use account creation date
-      const { data: profile } = await supabaseAdmin
-        .from('profiles')
-        .select('created_at')
-        .eq('user_id', userId)
-        .single();
-      
-      if (profile?.created_at) {
-        billingCycleStart = new Date(profile.created_at);
-      }
+      // If no subscription or current_period_end, use a rolling 30-day window
+      // This ensures free tier users get 10 prompts per 30-day period
+      billingCycleStart = new Date();
+      billingCycleStart.setDate(billingCycleStart.getDate() - 30);
     }
 
     // Fetch all prompt_ids for user within billing cycle

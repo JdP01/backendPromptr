@@ -134,7 +134,7 @@ async function linkCustomersToProfiles(customers: StripeCustomerWithSub[]): Prom
         }
 
         // Determine subscription tier
-        let subscriptionTier: 'free_trial' | 'pro' | 'pro_plus' | null = null;
+        let subscriptionTier: 'free' | 'pro' | 'pro_plus' | null = null;
         if (priceId) {
           const price = await stripe.prices.retrieve(priceId, { expand: ['product'] });
           const productName = (price.product as Stripe.Product)?.name?.toLowerCase() || '';

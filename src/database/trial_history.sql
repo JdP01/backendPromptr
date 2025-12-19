@@ -11,7 +11,7 @@ create table trial_history (
   -- App-level identity (for audit / linkage only)
   supabase_user_id uuid,
 
-  trial_used boolean not null default true,
+  trial_used boolean not null default false,
   trial_used_at timestamptz default now(),
 
   created_at timestamptz default now()

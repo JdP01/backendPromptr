@@ -4,6 +4,7 @@ import { getUserProfile } from '../services/users/profileService.js';
 /**
  * Middleware to ensure user has at least a 'pro' subscription tier
  * and valid subscription status (active, trial, ending, trial_ending)
+ * OR has a 'free' tier (which will be subject to prompt limits)
  * Must be used after `verifyToken` middleware which attaches `request.userId`
  */
 export async function requireProSubscription(
@@ -27,7 +28,13 @@ export async function requireProSubscription(
     const tier = profile.subscription_tier;
     const status = profile.subscription_status;
 
-    // Check if user has required tier
+    // Allow free tier users to proceed (they'll be subject to prompt limits)
+    if (tier === 'free') {
+      // Free tier users are allowed regardless of status
+      return;
+    }
+
+    // For pro/pro_plus users, check if they have required tier
     if (tier !== 'pro' && tier !== 'pro_plus') {
       reply.status(402).send({
         success: false,
