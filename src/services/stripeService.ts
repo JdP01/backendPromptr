@@ -136,14 +136,15 @@ export async function updateUserSubscription(
     } else if (status === 'active') {
       subscriptionStatus = 'active';
     } else if (status === 'canceled' || status === 'cancelled' || status === 'unpaid' || status === 'past_due') {
-      subscriptionStatus = 'cancelled';
+      // When subscription is cancelled, user goes back to inactive (not cancelled)
+      subscriptionStatus = 'inactive';
     }
 
     // Determine subscription tier based on price ID and status
     let subscriptionTier: 'free' | 'pro' | 'pro_plus' | null = null;
     
-    // If subscription is cancelled, reset to free (but not if it's just 'ending' or 'trial')
-    if (subscriptionStatus === 'cancelled') {
+    // If subscription is cancelled/inactive, reset to free
+    if (subscriptionStatus === 'inactive') {
       subscriptionTier = 'free';
     } else if (priceId) {
       // Fetch price details to determine tier for active subscriptions
@@ -156,7 +157,24 @@ export async function updateUserSubscription(
       } else if (productName.includes('pro')) {
         subscriptionTier = 'pro';
       } else {
+        // If we can't determine a paid tier but status is 'active', something is wrong
+        // This prevents invalid 'free' + 'active' state
         subscriptionTier = 'free';
+        if (subscriptionStatus === 'active') {
+          subscriptionStatus = 'inactive';
+          logger.warn('Could not determine paid tier for active subscription, setting to inactive', { 
+            priceId, 
+            productName, 
+            subscriptionId 
+          });
+        }
+      }
+    } else {
+      // No priceId means no valid subscription - should be inactive
+      subscriptionTier = 'free';
+      if (subscriptionStatus === 'active') {
+        subscriptionStatus = 'inactive';
+        logger.warn('No priceId for active subscription, setting to inactive', { subscriptionId });
       }
     }
 

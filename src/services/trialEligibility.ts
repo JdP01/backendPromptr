@@ -86,6 +86,7 @@ export async function checkCardFingerprintEligibility(
 
 /**
  * Record trial usage in trial_history
+ * Uses upsert to handle resubscriptions where Stripe creates a new customer_id
  */
 export async function recordTrialUsage(params: {
   email: string;
@@ -96,7 +97,7 @@ export async function recordTrialUsage(params: {
   try {
     const { error } = await supabaseAdmin
       .from('trial_history')
-      .insert({
+      .upsert({
         email: params.email,
         stripe_customer_id: params.stripeCustomerId,
         card_fingerprint: params.cardFingerprint,
@@ -104,6 +105,9 @@ export async function recordTrialUsage(params: {
         trial_used: true,
         trial_used_at: new Date().toISOString(),
         current_period_use: 0 // Initialize prompt counter
+      }, {
+        onConflict: 'email',
+        ignoreDuplicates: false
       });
 
     if (error) {
@@ -133,6 +137,8 @@ export async function getCardFingerprint(paymentMethodId: string): Promise<strin
 /**
  * Get or create trial_history record for a user
  * This is the source of truth for prompt usage to prevent fraud
+ * Works for both Stripe users and free tier users (no Stripe required)
+ * Creates a record automatically on first use if it doesn't exist
  */
 export async function getOrCreateTrialHistory(params: {
   userId: string;
@@ -169,7 +175,7 @@ export async function getOrCreateTrialHistory(params: {
       };
     }
 
-    // Create new record if doesn't exist
+    // Create new record if doesn't exist (works for free tier users without Stripe)
     const { data: newRecord, error: insertError } = await supabaseAdmin
       .from('trial_history')
       .insert({
@@ -177,6 +183,7 @@ export async function getOrCreateTrialHistory(params: {
         email: params.email,
         trial_used: false,
         current_period_use: 0
+        // Note: stripe_customer_id and card_fingerprint are null for free users
       })
       .select('id, current_period_use')
       .single();
@@ -188,7 +195,8 @@ export async function getOrCreateTrialHistory(params: {
 
     logger.info('Created new trial history record', { 
       id: newRecord.id, 
-      userId: params.userId 
+      userId: params.userId,
+      isStripeUser: false // Free tier users get auto-created records
     });
     
     return {
