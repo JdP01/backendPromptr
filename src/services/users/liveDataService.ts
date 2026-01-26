@@ -48,16 +48,15 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
       // Check if we're past the current period end (billing cycle has rolled over)
       if (now > currentPeriodEnd) {
         // We're in a new billing cycle that hasn't been recorded yet in the database
-        // Calculate the new cycle start date based on the old period end
-        billingCycleStart = new Date(currentPeriodEnd);
         // The new cycle starts the day after the old one ended
+        billingCycleStart = new Date(currentPeriodEnd);
         billingCycleStart.setDate(billingCycleStart.getDate() + 1);
         billingCycleStart.setHours(0, 0, 0, 0);
       } else {
         // We're still in the current billing cycle
-        // Calculate cycle start (30 days before period end)
+        // Calculate cycle start (1 month before period end, same day of month)
         billingCycleStart = new Date(currentPeriodEnd);
-        billingCycleStart.setDate(billingCycleStart.getDate() - 30);
+        billingCycleStart.setMonth(billingCycleStart.getMonth() - 1);
       }
     } else {
       // If no subscription or current_period_end, use a rolling 30-day window
@@ -141,9 +140,9 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
       const now = new Date();
       if (now > currentPeriodEnd) {
         // The stored period has passed, calculate the next period end
-        // For monthly subscriptions, add 30 days to the old period end
+        // For monthly subscriptions, add 1 month (keeping the same day of month)
         const nextPeriodEnd = new Date(currentPeriodEnd);
-        nextPeriodEnd.setDate(nextPeriodEnd.getDate() + 30);
+        nextPeriodEnd.setMonth(nextPeriodEnd.getMonth() + 1);
         displayPeriodEnd = nextPeriodEnd.toISOString();
         
         console.log('Billing cycle has rolled over:', {
