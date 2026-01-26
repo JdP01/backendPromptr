@@ -42,10 +42,23 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
       : null;
     
     let billingCycleStart = new Date();
+    const now = new Date();
+    
     if (currentPeriodEnd) {
-      // Calculate cycle start (30 days before period end)
-      billingCycleStart = new Date(currentPeriodEnd);
-      billingCycleStart.setDate(billingCycleStart.getDate() - 30);
+      // Check if we're past the current period end (billing cycle has rolled over)
+      if (now > currentPeriodEnd) {
+        // We're in a new billing cycle that hasn't been recorded yet in the database
+        // Calculate the new cycle start date based on the old period end
+        billingCycleStart = new Date(currentPeriodEnd);
+        // The new cycle starts the day after the old one ended
+        billingCycleStart.setDate(billingCycleStart.getDate() + 1);
+        billingCycleStart.setHours(0, 0, 0, 0);
+      } else {
+        // We're still in the current billing cycle
+        // Calculate cycle start (30 days before period end)
+        billingCycleStart = new Date(currentPeriodEnd);
+        billingCycleStart.setDate(billingCycleStart.getDate() - 30);
+      }
     } else {
       // If no subscription or current_period_end, use a rolling 30-day window
       // This ensures free tier users get proper billing cycle stats
@@ -121,11 +134,31 @@ export async function getUserLiveData(userId: string): Promise<UserLiveData | nu
     const promptLimit = getPromptLimitForTier(tier);
     const remaining = Math.max(0, promptLimit - uniqueCurrentCyclePrompts);
 
+    // Calculate the correct current_period_end for display
+    // If the stored period_end is in the past, calculate the next billing date
+    let displayPeriodEnd = subscription?.current_period_end || null;
+    if (displayPeriodEnd && currentPeriodEnd) {
+      const now = new Date();
+      if (now > currentPeriodEnd) {
+        // The stored period has passed, calculate the next period end
+        // For monthly subscriptions, add 30 days to the old period end
+        const nextPeriodEnd = new Date(currentPeriodEnd);
+        nextPeriodEnd.setDate(nextPeriodEnd.getDate() + 30);
+        displayPeriodEnd = nextPeriodEnd.toISOString();
+        
+        console.log('Billing cycle has rolled over:', {
+          storedPeriodEnd: subscription.current_period_end,
+          calculatedNextPeriodEnd: displayPeriodEnd,
+          now: now.toISOString()
+        });
+      }
+    }
+
     return {
       subscription: {
         tier: subscription?.subscription_tier || 'free',
         status: subscription?.subscription_status || 'inactive',
-        currentPeriodEnd: subscription?.current_period_end || null,
+        currentPeriodEnd: displayPeriodEnd,
         stripePriceId: subscription?.stripe_price_id || null
       },
       promptStats: {
