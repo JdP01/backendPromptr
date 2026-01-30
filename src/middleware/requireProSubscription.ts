@@ -3,9 +3,10 @@ import { getUserProfile } from '../services/users/profileService.js';
 
 /**
  * Middleware to ensure user has at least a 'pro' subscription tier
- * and valid subscription status (active, trial, ending, trial_ending)
+ * and valid subscription status (active, trial, ending, trial_ending, inactive)
  * OR has a 'free' tier (which will be subject to prompt limits)
  * Must be used after `verifyToken` middleware which attaches `request.userId`
+ * Note: All users are subject to prompt limits based on their subscription tier
  */
 export async function requireProSubscription(
   request: FastifyRequest,
@@ -45,19 +46,21 @@ export async function requireProSubscription(
       return;
     }
 
-    // Check if subscription status is valid (active, trial, ending, trial_ending)
-    const validStatuses = ['active', 'trial', 'ending', 'trial_ending'];
+    // Check if subscription status is valid (active, trial, ending, trial_ending, inactive)
+    // Inactive users are allowed but will be subject to tier-based prompt limits
+    const validStatuses = ['active', 'trial', 'ending', 'trial_ending', 'inactive'];
     if (!status || !validStatuses.includes(status)) {
       reply.status(402).send({
         success: false,
-        error: 'Subscription inactive',
-        message: 'Your subscription is not active. Please renew your subscription to continue using Promptr.',
+        error: 'Invalid subscription status',
+        message: 'Your subscription status is invalid. Please contact support.',
         requiresSubscription: true
       });
       return;
     }
 
     // User has required tier and valid status, continue
+    // Prompt limits will be enforced based on subscription tier regardless of status
   } catch (error) {
     console.error('Error checking subscription tier:', error);
     reply.status(500).send({ error: 'Internal server error' });
